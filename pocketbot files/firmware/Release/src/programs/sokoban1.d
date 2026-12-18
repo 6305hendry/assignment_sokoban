@@ -19,7 +19,7 @@ src/programs/sokoban1.d src/programs/sokoban1.o: \
  c:\program\ files\ (x86)\atmel\studio\7.0\toolchain\avr8\avr8-gnu-toolchain\avr\include\util\delay_basic.h \
  c:\program\ files\ (x86)\atmel\studio\7.0\toolchain\avr8\avr8-gnu-toolchain\avr\include\math.h \
  c:\program\ files\ (x86)\atmel\studio\7.0\toolchain\avr8\avr8-gnu-toolchain\avr\include\stdlib.h \
- ../src/irmini/irmini.h ../src/drivers/clock.h
+ ../src/irmini/irmini.h ../src/drivers/clock.h ../src/programs/sokoban1.h
 
 ../src/drivers/linesensor.h:
 
@@ -72,3 +72,5 @@ c:\program\ files\ (x86)\atmel\studio\7.0\toolchain\avr8\avr8-gnu-toolchain\avr\
 ../src/irmini/irmini.h:
 
 ../src/drivers/clock.h:
+
+../src/programs/sokoban1.h:

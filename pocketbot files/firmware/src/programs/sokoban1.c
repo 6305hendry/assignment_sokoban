@@ -20,31 +20,33 @@
 #include <stdlib.h>
 
 #include <stdint.h>
+#include <avr/io.h>
 
 #include "irmini/irmini.h"
 #include "drivers/clock.h"
-
+#include "sokoban1.h"
 
 
 
 // - - - defines - - - //
 
-// IR buffer and command ID
 #define IR_BUFFER_LEN 32
 #define IR_COMMAND_COMPOUND_MOVE 0x02
 
-// sensor and PD controller constants (from linefollowing.c)
 #define MIN_LINE_THRESHOLD 45
 #define NUM_CALIBRATION_STEPS 5
 #define P_GAIN 0.8f
 #define D_GAIN 1.1f
 
-// movement speeds and tuning timers (adjust timers slightly for your floor/battery)
+// speeds and tuning timers
 #define FORWARD_MAX_SPEED 65
+#define PUSH_MAX_SPEED 55
+#define RETREAT_SPEED 45
 #define TURN_SPEED 35
-#define NODE_CENTER_MS 100      // time to creep forward so wheel axle sits on '+'
-#define TURN_BLIND_MS 160       // time to spin off the current line before looking for next
-#define TURN_TIMEOUT_MS 480     // max 90-deg turn time if turning toward an empty grid edge
+#define NODE_CENTER_MS 100       // time to creep forward so axle sits on '+'
+#define TURN_BLIND_MS 160        // time to clear current line before searching
+#define TURN_TIMEOUT_MS 480      // max 90-deg turn time if facing open edge
+#define PUSH_SAFETY_TIMEOUT 2500 // failsafe stop if camera IR packet drops
 
 // - - - types - - - //
 
@@ -52,7 +54,9 @@ typedef enum {
 	CMD_STAY = 0,
 	CMD_FORWARD,
 	CMD_CW,
-	CMD_CCW
+	CMD_CCW,
+	CMD_FWD_PUSH,
+	CMD_RETREAT
 } MoveCommand;
 
 typedef enum {
@@ -61,7 +65,12 @@ typedef enum {
 	SUBSTATE_FWD_FOLLOW_EDGE,
 	SUBSTATE_FWD_CENTER_NODE,
 	SUBSTATE_TURN_BLIND,
-	SUBSTATE_TURN_SEARCH
+	SUBSTATE_TURN_SEARCH,
+	SUBSTATE_PUSH_LEAVE_NODE,
+	SUBSTATE_PUSH_APPROACH_B,
+	SUBSTATE_PUSH_DELIVER_C,
+	SUBSTATE_RETREAT_BACK_TO_B,
+	SUBSTATE_RETREAT_CENTER_B
 } MoveSubState;
 
 // - - - prototypes - - - //
@@ -69,7 +78,7 @@ typedef enum {
 static void calibrate(void);
 static void runCalibrationCycle(uint8_t steps, uint16_t *minReadings, uint16_t *maxReadings);
 static void readCalibratedSensors(uint16_t *sensors);
-static void followLineStep(int32_t *lastError, uint32_t *lastLinePos);
+static void followLineStep(int32_t *lastError, uint32_t *lastLinePos, int32_t maxSpeed);
 
 // - - - globals - - - //
 
@@ -79,44 +88,38 @@ uint16_t minReadings[NUM_LINE_SENSORS];
 
 // - - - implementations - - - //
 
-void runSokobanSolving()
+void runSokobanSolving(void)
 {
-	// IR and state control
 	uint8_t buffer[IR_BUFFER_LEN];
-	uint8_t len;
-	uint8_t id;
-	uint8_t i;
+	uint8_t len, id, i;
 	uint8_t done = 0;
 
-	// command latching and sub-state tracking
 	MoveCommand currentCmd = CMD_STAY;
 	MoveSubState subState = SUBSTATE_IDLE;
-	uint8_t lastStepId = 0xFF;      // tracks step counter so each move runs once
+	uint8_t lastStepId = 0xFF;
 	uint8_t incomingStepId;
 	MoveCommand incomingCmd;
 	uint32_t stateTimer = 0;
 
-	// line-following PD state
 	int32_t lastError = 0;
 	uint32_t lastLinePos = 100;
 
-	// initialize IR, motors, and load robot ID
+	// initialize hardware and load robot ID
 	irmInit(buffer, IR_BUFFER_LEN);
 	motorLeft(0);
 	motorRight(0);
 	motorUseHardBrake(1);
 	id = eeprom_read_byte((const uint8_t*)STORE_ID_ADDR);
 
-	// calibrate sensors once at startup so we don't disturb bottle caps later
+	// calibrate reflectance sensors once on startup
 	_delay_ms(1000);
 	calibrate();
 	eeprom_read_block(minReadings, (const void*)STORE_MIN_READING_SENSOR_1_ADDR, sizeof(uint16_t) * NUM_LINE_SENSORS);
 	eeprom_read_block(maxReadings, (const void*)STORE_MAX_READING_SENSOR_1_ADDR, sizeof(uint16_t) * NUM_LINE_SENSORS);
 
-	// main non-blocking control loop
 	while(!done)
 	{
-		// 1. check for incoming IR packets matching this robot's ID
+		// check for incoming IR packets matching this robot's ID
 		if(irmHasRX())
 		{
 			if(buffer[0] == IR_COMMAND_COMPOUND_MOVE)
@@ -126,33 +129,40 @@ void runSokobanSolving()
 				{
 					if(buffer[i] == id)
 					{
-						// upper 4 bits = step ID (0..15), lower 4 bits = MoveCommand (0..3)
 						incomingStepId = (buffer[i + 1] >> 4);
 						incomingCmd = (MoveCommand)(buffer[i + 1] & 0x0F);
 
-						// immediate stop override if PC commands STAY
+						// immediate stop override
 						if(incomingCmd == CMD_STAY)
 						{
 							currentCmd = CMD_STAY;
 							subState = SUBSTATE_IDLE;
 							lastStepId = incomingStepId;
 						}
-						// latch new move command only when step ID increments
+						// accept new move when step ID increments
 						else if(incomingStepId != lastStepId)
 						{
 							lastStepId = incomingStepId;
 							currentCmd = incomingCmd;
+							lastError = 0;
+							lastLinePos = 100;
 
 							if(currentCmd == CMD_FORWARD)
 							{
 								subState = SUBSTATE_FWD_LEAVE_NODE;
-								lastError = 0;
-								lastLinePos = 100;
 							}
 							else if(currentCmd == CMD_CW || currentCmd == CMD_CCW)
 							{
 								subState = SUBSTATE_TURN_BLIND;
 								stateTimer = clockMillis();
+							}
+							else if(currentCmd == CMD_FWD_PUSH)
+							{
+								subState = SUBSTATE_PUSH_LEAVE_NODE;
+							}
+							else if(currentCmd == CMD_RETREAT)
+							{
+								subState = SUBSTATE_RETREAT_BACK_TO_B;
 							}
 						}
 					}
@@ -161,14 +171,13 @@ void runSokobanSolving()
 			irmClearRX();
 		}
 
-		// 2. read normalized sensor values (0 = white, 100 = black)
+		// read normalized sensors (0 = white, 100 = black)
 		readCalibratedSensors(sensors);
 
-		// 3. execute one non-blocking step of the active state machine
+		// execute active command state machine
 		switch(currentCmd)
 		{
 			case CMD_STAY:
-			// hold position with hard brake
 			motorLeft(0);
 			motorRight(0);
 			break;
@@ -176,7 +185,7 @@ void runSokobanSolving()
 			case CMD_FORWARD:
 			if(subState == SUBSTATE_FWD_LEAVE_NODE)
 			{
-				// drive straight off the starting '+' crossbar until outer sensors see white
+				// drive straight until outer sensors clear starting '+'
 				motorLeft(FORWARD_MAX_SPEED);
 				motorRight(FORWARD_MAX_SPEED);
 				if(sensors[0] < MIN_LINE_THRESHOLD && sensors[2] < MIN_LINE_THRESHOLD)
@@ -186,10 +195,8 @@ void runSokobanSolving()
 			}
 			else if(subState == SUBSTATE_FWD_FOLLOW_EDGE)
 			{
-				// follow black line segments (automatically coasts straight across middle white gaps)
-				followLineStep(&lastError, &lastLinePos);
-
-				// detect next '+' node when both outer sensors hit black crossbar simultaneously
+				// follow black line until outer sensors hit next '+'
+				followLineStep(&lastError, &lastLinePos, FORWARD_MAX_SPEED);
 				if(sensors[0] > MIN_LINE_THRESHOLD && sensors[2] > MIN_LINE_THRESHOLD)
 				{
 					subState = SUBSTATE_FWD_CENTER_NODE;
@@ -198,13 +205,11 @@ void runSokobanSolving()
 			}
 			else if(subState == SUBSTATE_FWD_CENTER_NODE)
 			{
-				// creep forward briefly so the wheel axle centers on the '+' intersection
+				// creep forward so wheel axle aligns with '+'
 				motorLeft(FORWARD_MAX_SPEED);
 				motorRight(FORWARD_MAX_SPEED);
 				if(clockMillis() - stateTimer >= NODE_CENTER_MS)
 				{
-					motorLeft(0);
-					motorRight(0);
 					currentCmd = CMD_STAY;
 					subState = SUBSTATE_IDLE;
 				}
@@ -213,7 +218,6 @@ void runSokobanSolving()
 
 			case CMD_CW:
 			case CMD_CCW:
-			// spin in place based on turn direction
 			if(currentCmd == CMD_CW)
 			{
 				motorLeft(TURN_SPEED);
@@ -227,7 +231,7 @@ void runSokobanSolving()
 
 			if(subState == SUBSTATE_TURN_BLIND)
 			{
-				// phase 1: spin past the current line so center sensor doesn't false-trigger
+				// spin off current line before checking center sensor
 				if(clockMillis() - stateTimer >= TURN_BLIND_MS)
 				{
 					subState = SUBSTATE_TURN_SEARCH;
@@ -235,11 +239,67 @@ void runSokobanSolving()
 			}
 			else if(subState == SUBSTATE_TURN_SEARCH)
 			{
-				// phase 2: stop when center sensor catches the 90-deg line OR max 90-deg timeout hits
+				// stop when center sensor catches next line or 90-deg timeout hits
 				if(sensors[1] > MIN_LINE_THRESHOLD || (clockMillis() - stateTimer >= TURN_TIMEOUT_MS))
 				{
-					motorLeft(0);
-					motorRight(0);
+					currentCmd = CMD_STAY;
+					subState = SUBSTATE_IDLE;
+				}
+			}
+			break;
+
+			case CMD_FWD_PUSH:
+			if(subState == SUBSTATE_PUSH_LEAVE_NODE)
+			{
+				// leave Node A crossbar
+				motorLeft(PUSH_MAX_SPEED);
+				motorRight(PUSH_MAX_SPEED);
+				if(sensors[0] < MIN_LINE_THRESHOLD && sensors[2] < MIN_LINE_THRESHOLD)
+				{
+					subState = SUBSTATE_PUSH_APPROACH_B;
+				}
+			}
+			else if(subState == SUBSTATE_PUSH_APPROACH_B)
+			{
+				// approach Node B (where bottle cap sits)
+				followLineStep(&lastError, &lastLinePos, PUSH_MAX_SPEED);
+				if(sensors[0] > MIN_LINE_THRESHOLD && sensors[2] > MIN_LINE_THRESHOLD)
+				{
+					subState = SUBSTATE_PUSH_DELIVER_C;
+					stateTimer = clockMillis();
+				}
+			}
+			else if(subState == SUBSTATE_PUSH_DELIVER_C)
+			{
+				// keep pushing straight along line past Node B until PC sends CMD_RETREAT
+				followLineStep(&lastError, &lastLinePos, PUSH_MAX_SPEED);
+				if(clockMillis() - stateTimer >= PUSH_SAFETY_TIMEOUT)
+				{
+					currentCmd = CMD_STAY;
+					subState = SUBSTATE_IDLE;
+				}
+			}
+			break;
+
+			case CMD_RETREAT:
+			if(subState == SUBSTATE_RETREAT_BACK_TO_B)
+			{
+				// reverse straight until front sensors hit Node B's '+' crossbar
+				motorLeft(-RETREAT_SPEED);
+				motorRight(-RETREAT_SPEED);
+				if(sensors[0] > MIN_LINE_THRESHOLD && sensors[2] > MIN_LINE_THRESHOLD)
+				{
+					subState = SUBSTATE_RETREAT_CENTER_B;
+					stateTimer = clockMillis();
+				}
+			}
+			else if(subState == SUBSTATE_RETREAT_CENTER_B)
+			{
+				// nudge forward so wheel axle sits cleanly on Node B's '+'
+				motorLeft(FORWARD_MAX_SPEED);
+				motorRight(FORWARD_MAX_SPEED);
+				if(clockMillis() - stateTimer >= NODE_CENTER_MS)
+				{
 					currentCmd = CMD_STAY;
 					subState = SUBSTATE_IDLE;
 				}
@@ -247,7 +307,7 @@ void runSokobanSolving()
 			break;
 		}
 
-		// 4. exit on button press or low battery
+		// exit on button press or low battery
 		if(buttonDown())
 		{
 			_delay_ms(50);
@@ -262,8 +322,10 @@ void runSokobanSolving()
 	irmShutdown();
 }
 
+
+
 // runs one PD line-following calculation and updates motor speeds
-static void followLineStep(int32_t *lastError, uint32_t *lastLinePos)
+static void followLineStep(int32_t *lastError, uint32_t *lastLinePos, int32_t maxSpeed)
 {
 	uint64_t lineAvg = 0;
 	uint32_t lineSum = 0;

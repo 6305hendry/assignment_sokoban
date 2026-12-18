@@ -204,10 +204,12 @@ Discarded input sections
  .text          0x00000000        0x0 src/programs/sokoban1.o
  .data          0x00000000        0x0 src/programs/sokoban1.o
  .bss           0x00000000        0x0 src/programs/sokoban1.o
- .text.runCalibrationCycle.constprop.0
+ .text.followLineStep.isra.0
+                0x00000000      0x2a4 src/programs/sokoban1.o
+ .text.runCalibrationCycle.constprop.1
                 0x00000000       0xb4 src/programs/sokoban1.o
  .text.runSokobanSolving
-                0x00000000      0x6d8 src/programs/sokoban1.o
+                0x00000000      0x52a src/programs/sokoban1.o
  .comment       0x00000000       0x31 src/programs/sokoban1.o
  .text          0x00000000        0x0 src/programs/cylon.o
  .data          0x00000000        0x0 src/programs/cylon.o
