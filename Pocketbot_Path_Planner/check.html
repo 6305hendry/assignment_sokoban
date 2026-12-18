@@ -1,0 +1,164 @@
+<!doctype html><html><meta charset="utf-8"><title>Planner verification</title>
+<pre id="result">RUNNING</pre><script src="planner.js"></script><script>
+(async()=>{
+  const P=PocketPlanner,checks=[],notes={};
+  function check(condition,name){if(!condition)throw Error(name);checks.push(name);}
+  const goals=[0,1,2,3,4,5];
+  check(JSON.stringify(P.GOALS)===JSON.stringify(goals),'Fixed goals match all six requested coordinates');
+  check(P.MAX_ROBOTS===2,'Two Pocketbots by default');
+
+  // ---- Independent reference: layered search over the simultaneous model, written without planner code.
+  // Each layer is one time step; within the goal layer the fewest actions wins (lexicographic cost).
+  function refMoves(s){
+    const out=[],R=s.r.length,cell=(n,d)=>{const x=n%4+[0,1,0,-1][d],y=Math.floor(n/4)+[-1,0,1,0][d];return x<0||x>3||y<0||y>4?-1:y*4+x;};
+    const combos=R===1?[[0],[1],[2],[3]].map(a=>a):[0,1,2,3].flatMap(a=>[0,1,2,3].map(b=>[a,b]));
+    for(const ops of combos){
+      if(ops.every(o=>o===0))continue;
+      const r=s.r.map(x=>[...x]),c=[...s.c],targets=[];let ok=true;
+      ops.forEach((op,i)=>{
+        const [n,d]=s.r[i];
+        if(op===2)r[i][1]=(d+1)%4;else if(op===3)r[i][1]=(d+3)%4;
+        else if(op===1){
+          const t=cell(n,d);if(t<0||s.r.some(q=>q[0]===t)){ok=false;return;}
+          if(s.c.includes(t)){const b=cell(t,d);if(b<0||s.c.includes(b)||s.r.some(q=>q[0]===b)){ok=false;return;}c[c.indexOf(t)]=b;targets.push(b);}
+          r[i][0]=t;targets.push(t);
+        }
+      });
+      if(!ok||new Set(targets).size!==targets.length)continue;
+      out.push({s:{r,c:c.sort((a,b)=>a-b)},acts:ops.filter(o=>o).length,ops});
+    }
+    return out;
+  }
+  const refKey=s=>s.c.join(',')+'|'+s.r.map(x=>x.join(':')).join(',');
+  const refDone=(s,g)=>s.c.every(n=>g.includes(n))&&!s.r.some(([n])=>g.includes(n)&&!s.c.includes(n));
+  function refSolve(init,g,maxStates=400000){
+    let layer=new Map([[refKey(init),{s:init,a:0}]]);const seen=new Set(layer.keys());let t=0;
+    while(layer.size){
+      let bestA=Infinity;for(const {s,a} of layer.values())if(refDone(s,g)&&a<bestA)bestA=a;
+      if(bestA<Infinity)return {T:t,A:bestA};
+      const next=new Map();
+      for(const {s,a} of layer.values())for(const m of refMoves(s)){
+        const k=refKey(m.s);if(seen.has(k))continue;
+        const prev=next.get(k);if(!prev||prev.a>a+m.acts)next.set(k,{s:m.s,a:a+m.acts});
+      }
+      for(const k of next.keys())seen.add(k);
+      if(seen.size>maxStates)return {skipped:true};
+      layer=next;t++;
+    }
+    return null; // proven unsolvable
+  }
+  const toRef=s=>({r:s.robots.map(x=>[x.n,x.d]),c:[...s.caps].sort((a,b)=>a-b)});
+  const carCost=r=>({T:r.carSteps,A:r.actions});
+  function rng(seed){let a=seed>>>0;return()=>{a+=0x6D2B79F5;let t=a;t=Math.imul(t^(t>>>15),t|1);t^=t+Math.imul(t^(t>>>7),t|61);return((t^(t>>>14))>>>0)/4294967296;};}
+  function randomInstance(seed,caps,robots){
+    const random=rng(seed),nodes=Array.from({length:20},(_,i)=>i);
+    for(let i=19;i>0;i--){const j=Math.floor(random()*(i+1));[nodes[i],nodes[j]]=[nodes[j],nodes[i]];}
+    const g=nodes.slice(0,caps).sort((a,b)=>a-b),rest=[...nodes.slice(caps)];
+    for(let i=rest.length-1;i>0;i--){const j=Math.floor(random()*(i+1));[rest[i],rest[j]]=[rest[j],rest[i]];}
+    // Caps and cars may start anywhere, goals included.
+    const pool=[...g,...rest.slice(0,8)];for(let i=pool.length-1;i>0;i--){const j=Math.floor(random()*(i+1));[pool[i],pool[j]]=[pool[j],pool[i]];}
+    return {goals:g,initial:{caps:pool.slice(0,caps).sort((a,b)=>a-b),robots:pool.slice(caps,caps+robots).map(n=>({n,d:Math.floor(random()*4)}))}};
+  }
+
+  // ---- Model rules
+  const s0={robots:[{n:9,d:0},{n:14,d:3}],caps:[5,13]};
+  let s1=P.applyOps(s0,[1,0]);
+  check(s1.robots[0].n===5-0&&s1.caps.includes(1)===true,'Forward into a cap pushes it one node');
+  s1=P.applyOps(s0,[2,3]);
+  check(s1.robots[0].d===1&&s1.robots[1].d===2&&s1.robots[0].n===9,'Digit 2 rotates clockwise (N to E), digit 3 counter-clockwise (W to S), in place');
+  let threw=false;try{P.applyOps({robots:[{n:9,d:1},{n:10,d:1}],caps:[0]},[1,1]);}catch(_){threw=true;}
+  check(threw,'A car may not follow into a node another car leaves in the same step');
+  threw=false;try{P.applyOps({robots:[{n:9,d:1},{n:10,d:3}],caps:[0]},[1,1]);}catch(_){threw=true;}
+  check(threw,'Two cars may not swap places');
+  threw=false;try{P.applyOps({robots:[{n:8,d:1},{n:10,d:3}],caps:[0]},[1,1]);}catch(_){threw=true;}
+  check(threw,'Two cars may not enter the same node');
+  threw=false;try{P.applyOps({robots:[{n:8,d:1},{n:14,d:0}],caps:[9]},[1,1]);}catch(_){threw=true;}
+  check(threw,'A car may not enter the node a cap is pushed into');
+  threw=false;try{P.applyOps({robots:[{n:0,d:1},{n:12,d:0}],caps:[1,2]},[1,0]);}catch(_){threw=true;}
+  check(threw,'Two caps cannot be pushed together');
+  threw=false;try{P.applyOps(s0,[0,0]);}catch(_){threw=true;}
+  check(threw,'A step where every car stays is not a car step');
+
+  // ---- Validation
+  check((()=>{try{P.validate({caps:[0,1,2,3,4,9],robots:[{n:5,d:0},{n:14,d:0}]},goals);return true;}catch(_){return false;}})(),'Caps and cars may start on goals');
+  check((()=>{try{P.validate({caps:[8,9,10,11,12,13],robots:[{n:14,d:0},{n:15,d:0},{n:16,d:0}]},goals);return false;}catch(e){return e.message.includes('車輛數量');}})(),'More than two cars are rejected');
+  check((()=>{try{P.validate({caps:[8,9],robots:[{n:12,d:0}]},[0,1,2]);return false;}catch(e){return e.message.includes('需等於');}})(),'Cap count must equal goal count');
+  check((()=>{try{P.validate({caps:[8,9],robots:[{n:8,d:0}]},[0,1]);return false;}catch(e){return e.message.includes('重疊');}})(),'Overlapping objects are rejected');
+
+  // ---- Optimality against the reference
+  let compared=0,skipped=0,unsolvable=0;
+  for(const [caps,robots,seeds] of [[1,2,60],[2,2,70],[3,1,60],[2,1,40]]){
+    for(let seed=1;seed<=seeds;seed++){
+      const {goals:g,initial}=randomInstance(seed*7+caps*100+robots,caps,robots);
+      const ref=refSolve(toRef(initial),g);
+      if(ref?.skipped){skipped++;continue;}
+      const f=await P.feasible(initial,g,{maxNodes:1e7});
+      if(!ref){check(f.status==='unsolvable',`Oracle agrees: unsolvable (${caps} caps, ${robots} cars, seed ${seed})`);unsolvable++;continue;}
+      check(f.status==='solvable',`Oracle agrees: solvable (${caps} caps, ${robots} cars, seed ${seed})`);
+      const r=await P.solveJoint(initial,g,{milliseconds:60000,maxNodes:1e8});
+      const states=[P.clone(initial)];for(const ops of r.plan)states.push(P.applyOps(states.at(-1),ops));
+      check(r.optimal&&r.plan.length===ref.T&&P.cost(r.plan)===ref.T*P.BIG+ref.A&&P.done(states.at(-1),g),`A* equals reference (T ${ref.T}, actions ${ref.A}; ${caps} caps, ${robots} cars, seed ${seed})`);
+      compared++;
+    }
+  }
+  check(compared>=60&&unsolvable>=5,`Reference comparison covered ${compared} solvable and ${unsolvable} unsolvable layouts`);
+  notes.reference={compared,unsolvable,skipped};
+  // Six caps near the end of the demo plan: the reference can still search these exhaustively.
+  const demo=await P.scenario('demo'),demoPlan=await P.plan(demo.initial,demo.goals);
+  for(const back of [3,5,7]){
+    const s=demoPlan.states[demoPlan.states.length-1-back],ref=refSolve(toRef(s),demo.goals,2e6);
+    const r=await P.solveJoint(s,demo.goals,{milliseconds:60000,maxNodes:1e8});
+    check(!ref.skipped&&r.optimal&&P.cost(r.plan)===ref.T*P.BIG+ref.A,`Six caps, ${back} steps before the end: A* equals reference (T ${ref.T}, actions ${ref.A})`);
+  }
+  // Heuristic never overestimates on the states of the demo plan.
+  const h=P.makeHeuristic(demo.goals,2);let admissible=true;
+  demoPlan.states.forEach((s,i)=>{const rest=demoPlan.steps.slice(i).filter(x=>x.type==='cars');const c=rest.length*P.BIG+rest.reduce((v,x)=>v+x.ops.filter(o=>o).length,0);if(h(s)>c)admissible=false;});
+  check(admissible,'Lower bound never exceeds the remaining cost along the optimal demo plan');
+
+  // ---- Petoi: fewest lifts, then shortest car plan (brute force with the reference)
+  async function refPetoi(initial,g){
+    for(let k=0;k<=initial.caps.length;k++){
+      let best=null;
+      const subsets=[];const go=(i,pick)=>{if(pick.length===k){subsets.push([...pick]);return;}for(let j=i;j<initial.caps.length;j++){pick.push(initial.caps[j]);go(j+1,pick);pick.pop();}};go(0,[]);
+      for(const lift of subsets){const r=refSolve(toRef({robots:initial.robots,caps:initial.caps.filter(n=>!lift.includes(n))}),g);
+        if(r?.skipped)return null;if(r&&(!best||r.T*P.BIG+r.A<best.T*P.BIG+best.A))best={...r,k};}
+      if(best)return best;
+    }
+  }
+  let petoiCompared=0;
+  for(let seed=1;seed<=60&&petoiCompared<12;seed++){
+    const {goals:g,initial}=randomInstance(seed*13+5,3,1);
+    if(!P.deadlock(initial,g)&&refSolve(toRef(initial),g))continue; // keep layouts that need the Petoi
+    const ref=await refPetoi(initial,g);if(!ref)continue;
+    const r=await P.plan(initial,g);
+    check(r.status==='solved'&&r.optimal&&r.lift.length===ref.k&&r.carSteps===ref.T&&r.actions===ref.A,`Petoi lifts ${ref.k} cap(s), then the shortest car plan (T ${ref.T}), seed ${seed}`);
+    petoiCompared++;
+  }
+  check(petoiCompared>=8,`Petoi choice compared with brute force on ${petoiCompared} layouts`);
+
+  // ---- Scenarios and the program string
+  const expected={demo:{lift:0,T:24,A:42},ongoal:{lift:0,T:17,A:27},edge:{lift:1,T:19},bottom:{lift:1,T:18},frozen:{lift:2,T:20},corner:{lift:4,T:11}};
+  notes.scenarios={};
+  for(const [name,e] of Object.entries(expected)){
+    const d=await P.scenario(name),r=await P.plan(d.initial,d.goals);
+    const replay=P.replaySequence(d.initial,d.goals,r.sequence,r.lift);
+    check(r.status==='solved'&&r.optimal&&r.lift.length===e.lift&&(e.T===undefined||r.carSteps===e.T)&&(e.A===undefined||r.actions===e.A),`Scenario ${name}: ${e.lift} Petoi lift(s)${e.T?`, ${e.T} car steps`:''}, proven shortest`);
+    check(P.solved(replay.at(-1),d.goals)&&replay.length===r.states.length&&replay.every((s,i)=>P.key(s)===P.key(r.states[i])),`Scenario ${name}: replaying the program string reproduces every state`);
+    const tokens=r.sequence.split(',');
+    check(tokens.every(t=>/^(1[0-3]{2}|200)$/.test(t))&&tokens.filter(t=>t==='200').length===2*r.lift.length,`Scenario ${name}: string uses 3-digit steps, 200 only for Petoi`);
+    if(r.lift.length)check(tokens.slice(0,r.lift.length).every(t=>t==='200')&&tokens.slice(-r.lift.length).every(t=>t==='200')&&!tokens.slice(r.lift.length,-r.lift.length).includes('200'),`Scenario ${name}: Petoi acts only at the start and at the end`);
+    notes.scenarios[name]={lift:r.lift.map(P.xy),placed:r.placed.map(P.xy),carSteps:r.carSteps,actions:r.actions,ms:Math.round(r.ms),sequence:r.sequence};
+  }
+  const og=await P.scenario('ongoal');
+  check(P.goalCount(og.initial,og.goals)>0&&og.initial.robots.some(r=>goals.includes(r.n)),'On-goal scenario starts with caps and a car on goals');
+  check(P.sequence([{type:'cars',ops:[1,1]},{type:'cars',ops:[3,2]},{type:'petoi'},{type:'cars',ops:[1,0]}])==='111,132,200,110','String format matches the example 111,132,200,110');
+  check(P.sequence([{type:'cars',ops:[2]}],1)==='120','With one car, the second car digit is 0');
+  // A car parked on an empty goal must leave it before the Petoi can put a cap there.
+  const park={robots:[{n:5,d:0},{n:12,d:0}],caps:[0,1,2,3,4,19]};
+  const pr=await P.plan(park,goals);
+  check(pr.lift.join()==='19'&&pr.placed.join()==='5'&&!pr.states.at(-1-pr.lift.length).robots.some(r=>r.n===5),'A car on the goal left for the Petoi drives off it first');
+  // Random solvable layouts need no Petoi.
+  for(let seed=1;seed<=5;seed++){const d=await P.scenario('random',seed),r=await P.plan(d.initial,d.goals);check(r.lift.length===0&&r.optimal,`Random solvable seed ${seed}: cars alone, proven shortest (${r.carSteps} steps)`);}
+  document.getElementById('result').textContent=JSON.stringify({passed:checks.length,notes,checks});
+})().catch(e=>document.getElementById('result').textContent='FAIL: '+e.stack);
+</script></html>

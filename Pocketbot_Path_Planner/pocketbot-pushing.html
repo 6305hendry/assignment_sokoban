@@ -1,0 +1,744 @@
+<div id="pocket-push-sim">
+  <style>
+    #pocket-push-sim { display: grid; gap: calc(var(--font-size-base) * .8); }
+    #pocket-push-sim .sim-top { padding-right: 95px; }
+    #pocket-push-sim .sim-canvas { width: 100%; height: 440px; display: block; }
+    #pocket-push-sim .sim-legend { display: flex; flex-wrap: wrap; gap: calc(var(--font-size-base) * 1); align-items: center; }
+    #pocket-push-sim .sim-swatch { display: inline-block; width: 12px; height: 12px; vertical-align: middle; margin-right: 5px; }
+    #pocket-push-sim .sim-detail { min-height: 2.7em; }
+    #pocket-push-sim pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+    #pocket-push-sim .sim-status { color: var(--foreground); }
+    #pocket-push-sim [hidden] { display: none !important; }
+    #pocket-push-sim .sim-editing { cursor: pointer; }
+    #pocket-push-sim .sim-editor { display: grid; gap: calc(var(--font-size-base) * .5); }
+    #pocket-push-sim .sim-tools { display: flex; flex-wrap: wrap; gap: calc(var(--font-size-base) * .9); align-items: center; border: 0; padding: 0; margin: 0; }
+    #pocket-push-sim .sim-tools label { display: inline-flex; gap: 4px; align-items: center; }
+    #pocket-push-sim .sim-program { display: grid; gap: calc(var(--font-size-base) * .4); }
+    #pocket-push-sim .sim-seq { font-family: ui-monospace, Consolas, monospace; overflow-wrap: anywhere; line-height: 1.7; }
+    #pocket-push-sim .sim-seq span { padding: 1px 2px; border-radius: 3px; }
+    #pocket-push-sim .sim-seq .now { outline: 2px solid var(--viz-series-1, currentColor); font-weight: 700; }
+    #pocket-push-sim .sim-seq .past { opacity: .55; }
+    #pocket-push-sim .sim-seq .petoi { color: var(--destructive, #c00); }
+    @media(max-width:420px) { #pocket-push-sim .sim-canvas { height: 390px; } }
+    @media(prefers-reduced-motion:reduce) { #pocket-push-sim * { scroll-behavior: auto; } }
+  </style>
+  <div class="sim-top"><h3>瓶蓋推動模擬</h3><div id="pp-summary" class="text-small text-muted">2 台車 · 6 個瓶蓋 · 同時移動 · 最少拍數 · 循線／只推不拉</div></div>
+  <div id="pp-goals" class="text-small">終點：(0,0)、(1,0)、(2,0)、(3,0)、(0,1)、(1,1)</div>
+  <div class="text-small">初始規則：瓶蓋和車可以在終點上；瓶蓋數量等於終點數量。Petoi 只在開始前拿走瓶蓋、結束後放到空終點。</div>
+  <div class="viz-controls">
+    <label class="form-label">測試局面
+      <select id="pp-scene" class="form-select">
+        <option value="demo">可解範例</option>
+        <option value="random">隨機可解局面</option>
+        <option value="arbitrary">任意隨機局面（可能需要 Petoi）</option>
+        <option value="ongoal">瓶蓋與車從終點出發</option>
+        <option value="edge">邊線兩個瓶蓋卡住（Petoi 拿走 1 個）</option>
+        <option value="bottom">瓶蓋在底排死區（Petoi 拿走 1 個）</option>
+        <option value="frozen">瓶蓋 2×2 互鎖（Petoi 拿走 2 個）</option>
+        <option value="corner">底排四個瓶蓋（Petoi 拿走 4 個）</option>
+        <option value="custom">自訂局面（點選擺放）</option>
+      </select>
+    </label>
+    <button type="button" id="pp-plan" class="btn btn-primary">規劃</button>
+    <button type="button" id="pp-new" class="btn" hidden>換一組</button>
+  </div>
+  <div id="pp-editor" class="sim-editor" hidden>
+    <fieldset class="sim-tools">
+      <legend class="text-small">點選交叉點擺放；同一點再點一次可移除。用「車」再點同一台車可順時針轉向。</legend>
+      <label><input type="radio" name="pp-tool" value="goal" checked>終點</label>
+      <label><input type="radio" name="pp-tool" value="cap">瓶蓋</label>
+      <label><input type="radio" name="pp-tool" value="robot">車</label>
+      <label><input type="radio" name="pp-tool" value="erase">清除</label>
+      <button type="button" id="pp-clear" class="btn">全部清空</button>
+      <button type="button" id="pp-load" class="btn">載入固定範例</button>
+    </fieldset>
+    <div id="pp-count" class="text-small tabular-nums"></div>
+  </div>
+  <div id="pp-status" class="sim-status" role="status" aria-live="polite">正在規劃…</div>
+  <canvas id="pp-canvas" class="sim-canvas" role="img" aria-label="四欄五列循線節點；方形為車、箭頭為車頭方向、圓形為瓶蓋、虛線圓圈為終點；自訂局面時可點選或用方向鍵與 Enter 擺放">推瓶蓋模擬：兩台車在四欄五列交叉點上同時移動、轉向與推動。</canvas>
+  <div class="sim-legend text-small">
+    <span><span class="sim-swatch" style="background:var(--viz-series-1)"></span>■ 車 1／2（箭頭＝車頭）</span>
+    <span><span class="sim-swatch" style="background:var(--viz-series-2);border-radius:50%"></span>● 瓶蓋</span>
+    <span>◌ 終點</span><span>✓ 瓶蓋已到終點</span><span style="color:var(--destructive)">- - Petoi 拿走／放回</span>
+  </div>
+  <div class="viz-controls">
+    <button type="button" id="pp-play" class="btn btn-primary" disabled>播放</button>
+    <button type="button" id="pp-prev" class="btn" disabled>上一步</button>
+    <button type="button" id="pp-next" class="btn" disabled>下一步</button>
+    <span id="pp-step" class="tabular-nums">0 / 0 拍</span>
+  </div>
+  <div id="pp-detail" class="sim-detail" role="status" aria-live="polite"></div>
+  <div id="pp-meta" class="text-small text-muted"></div>
+  <div id="pp-program" class="sim-program" hidden>
+    <div class="viz-controls"><strong>Pocketbot 指令字串</strong><button type="button" id="pp-copy" class="btn">複製</button><span id="pp-copied" class="text-small text-muted"></span></div>
+    <div id="pp-poses" class="text-small"></div>
+    <div id="pp-seq" class="sim-seq"></div>
+    <div class="text-small text-muted">每拍 3 位數：第 1 位 Petoi（1 不介入、2 介入，此時車都停）；第 2、3 位為車 1、車 2（0 停、1 前進、2 順時針轉 90°、3 逆時針轉 90°）。</div>
+  </div>
+  <details id="pp-handoff" hidden><summary>Petoi 指令內容（模擬）</summary><pre id="pp-json"></pre></details>
+  <div class="text-small text-muted">1 拍＝每台車同時做一個動作；前進時若前方有瓶蓋就推一格。目標：總拍數最少，其次動作數最少。車不能進入同一拍開始時有車的格子（不跟車、不對穿）。</div>
+  <div class="text-small text-muted">6×6 cm 車身的接觸、轉彎及實際間距尚待實測；Petoi 的實際做法依德方規劃調整。</div>
+</div>
+<script>
+/* Discrete 4 x 5 line-following, push-only planner for two Pocketbots. No hardware communication.
+ *
+ * Model (2026-12-16 review):
+ * - Every time step, each car does one of: 0 stay, 1 forward one node, 2 rotate 90 deg clockwise,
+ *   3 rotate 90 deg counter-clockwise. All cars act at the same time. Moving forward into a cap
+ *   pushes it one node further.
+ * - Objective: fewest time steps; among those, fewest car actions (non-stay digits).
+ * - Conservative collision rules: a car never enters a node that is occupied at the start of the
+ *   step (so no following and no swapping), and all destinations of cars and pushed caps differ.
+ * - Caps and cars may start on goals.
+ * - Petoi acts only at the start (lift caps off the field) and at the end (put them on the goals
+ *   that are still empty). Lifting as few caps as possible comes first.
+ */
+globalThis.PocketPlanner = (() => {
+  'use strict';
+  const W = 4, H = 5, N = W * H;
+  const GOALS = Object.freeze([0,1,2,3,4,5]); // (0..3,0), (0..1,1)
+  const MAX_GOALS = 8, MAX_ROBOTS = 2; // matching table is 2^goals; the sequence string has two car digits
+  const DIR = [[0,-1],[1,0],[0,1],[-1,0]]; // N E S W, y grows downwards
+  const OP_NAMES = Object.freeze(['停','前進','順轉','逆轉']);
+  const BIG = 1000; // cost = steps * BIG + actions (lexicographic)
+  const xy = n => [n % W, Math.floor(n / W)];
+  function neighbor(n, d) {
+    const [x,y] = xy(n), [dx,dy] = DIR[d];
+    return x+dx>=0 && x+dx<W && y+dy>=0 && y+dy<H ? (y+dy)*W+x+dx : -1;
+  }
+  const opposite = d => (d+2)%4;
+  const manhattan = (a,b) => Math.abs(a%W-b%W)+Math.abs(Math.floor(a/W)-Math.floor(b/W));
+  const turns = (a,b) => Math.min((a-b+4)%4,(b-a+4)%4);
+  const clone = s => ({robots:s.robots.map(r=>({n:r.n,d:r.d})), caps:[...s.caps].sort((a,b)=>a-b)});
+  const goalCount = (s,goals) => s.caps.filter(n=>goals.includes(n)).length;
+  const capsHome = (s,goals) => s.caps.every(n=>goals.includes(n));
+  // Finished: every cap on a goal, and no car parked on a goal that the Petoi still has to fill.
+  function done(s,goals) {
+    if(!capsHome(s,goals)) return false;
+    return !s.robots.some(r=>goals.includes(r.n) && !s.caps.includes(r.n));
+  }
+  const solved = (s,goals) => s.caps.length===goals.length && done(s,goals);
+  function validate(s, goals) {
+    const nodes=[...s.caps,...s.robots.map(r=>r.n)];
+    if(goals.length<1 || goals.length>MAX_GOALS) throw Error(`終點數量需為 1 到 ${MAX_GOALS} 個`);
+    if(s.caps.length!==goals.length) throw Error(`瓶蓋數量（${s.caps.length}）需等於終點數量（${goals.length}）`);
+    if(s.robots.length<1 || s.robots.length>MAX_ROBOTS) throw Error(`車輛數量需為 1 到 ${MAX_ROBOTS} 台`);
+    if(nodes.some(n=>!Number.isInteger(n)||n<0||n>=N) || new Set(nodes).size!==nodes.length) throw Error('物體位置重疊或超出地圖');
+    if(new Set(goals).size!==goals.length || goals.some(n=>!Number.isInteger(n)||n<0||n>=N)) throw Error('終點位置無效');
+    if(s.robots.some(r=>!Number.isInteger(r.d)||r.d<0||r.d>3)) throw Error('車輛朝向無效');
+  }
+  const validateInitial = validate; // caps and cars may start on goals
+
+  // ---------- Lower bounds shared by both searches ----------
+  const distanceCache=new Map();
+  function reverseDistances(goals) {
+    const k=goals.join(',');
+    if(!distanceCache.has(k)) distanceCache.set(k,goals.map(goal=>{
+      // Fewest pushes from each node to `goal`; the pushing car must stand inside the map.
+      const dist=Array(N).fill(Infinity), q=[goal]; dist[goal]=0;
+      for(let i=0;i<q.length;i++) for(let d=0;d<4;d++) {
+        const prev=neighbor(q[i],opposite(d)), stand=prev>=0?neighbor(prev,opposite(d)):-1;
+        if(stand>=0 && dist[prev]===Infinity) {dist[prev]=dist[q[i]]+1;q.push(prev);}
+      }
+      return dist;
+    }));
+    return distanceCache.get(k);
+  }
+  // Every cap must reach its own goal. `sum` = cheapest assignment (total pushes);
+  // `max` = assignment with the smallest longest push distance (each cap moves at most once per step).
+  function matchCaps(caps,goals,dist) {
+    const size=1<<goals.length;
+    let sum=new Float64Array(size).fill(Infinity), mx=new Float64Array(size).fill(Infinity);
+    sum[0]=0;mx[0]=0;
+    for(const c of caps) {
+      const ns=new Float64Array(size).fill(Infinity), nm=new Float64Array(size).fill(Infinity);
+      for(let mask=0;mask<size;mask++) {
+        if(sum[mask]===Infinity && mx[mask]===Infinity) continue;
+        for(let g=0;g<goals.length;g++) {
+          if(mask&(1<<g)) continue;
+          const d=dist[g][c]; if(d===Infinity) continue;
+          const m2=mask|(1<<g);
+          if(sum[mask]+d<ns[m2]) ns[m2]=sum[mask]+d;
+          const b=mx[mask]>d?mx[mask]:d; if(b<nm[m2]) nm[m2]=b;
+        }
+      }
+      sum=ns;mx=nm;
+    }
+    let s=Infinity,m=Infinity;
+    for(let mask=0;mask<size;mask++){if(sum[mask]<s)s=sum[mask];if(mx[mask]<m)m=mx[mask];}
+    return {sum:s,max:m};
+  }
+  function makeBounds(goals) {
+    const dist=reverseDistances(goals), cache=new Map();
+    return caps=>{
+      const k=caps.join(',');let b=cache.get(k);
+      if(!b){b=matchCaps(caps,goals,dist);if(cache.size>80000)cache.clear();cache.set(k,b);}
+      return b;
+    };
+  }
+  const staticDead=goals=>{const dist=reverseDistances(goals),gs=new Set(goals);return new Set(Array.from({length:N},(_,n)=>n).filter(n=>!gs.has(n)&&dist.every(ds=>!Number.isFinite(ds[n]))));};
+  // Freeze deadlock (standard Sokoban test): a cap that can be pushed neither horizontally nor
+  // vertically, ever. An axis is blocked by the map edge, by dead squares on both sides, or by a
+  // neighbouring cap that is itself frozen when this cap is treated as a wall. Cars are ignored.
+  function frozenCaps(capList,goals) {
+    const caps=new Set(capList),dead=staticDead(goals),frozen=[];
+    const blocked=(n,axis,walls)=>{
+      const [a,b]=axis?[0,2]:[3,1],na=neighbor(n,a),nb=neighbor(n,b);
+      if(na<0||nb<0||walls.has(na)||walls.has(nb))return true;
+      if(dead.has(na)&&dead.has(nb))return true;
+      for(const m of [na,nb])if(caps.has(m)&&isFrozen(m,new Set([...walls,n])))return true;
+      return false;
+    };
+    const isFrozen=(n,walls)=>blocked(n,0,walls)&&blocked(n,1,walls);
+    for(const n of capList)if(isFrozen(n,new Set()))frozen.push(n);
+    return frozen;
+  }
+  // Quick proof that the caps can never all reach goals (cars ignored). null = no proof found.
+  function deadlock(s,goals,bounds=makeBounds(goals)) {
+    if(capsHome(s,goals)) return null;
+    const caps=new Set(s.caps), goalsSet=new Set(goals), dist=reverseDistances(goals);
+    const dead=s.caps.filter(n=>!goalsSet.has(n) && dist.every(ds=>!Number.isFinite(ds[n])));
+    if(dead.length) return {code:'STATIC_DEAD_SQUARE',reason:'瓶蓋位於無法推到任何終點的位置',nodes:dead};
+    for(let y=0;y<H-1;y++) for(let x=0;x<W-1;x++) {
+      const block=[y*W+x,y*W+x+1,(y+1)*W+x,(y+1)*W+x+1];
+      if(block.every(n=>caps.has(n)) && block.some(n=>!goalsSet.has(n))) return {code:'FROZEN_BLOCK',reason:'瓶蓋形成不可推出的 2×2 區塊',nodes:block};
+    }
+    const stuck=frozenCaps(s.caps,goals).filter(n=>!goalsSet.has(n));
+    if(stuck.length) return {code:'FREEZE_DEADLOCK',reason:'瓶蓋靠邊或互相卡住，任何方向都推不動',nodes:stuck};
+    if(!Number.isFinite(bounds(s.caps).sum)) return {code:'NO_GOAL_MATCHING',reason:'瓶蓋無法一對一分配到可達的終點（例如同一邊線上的瓶蓋比該行終點多）',nodes:s.caps.filter(n=>!goalsSet.has(n))};
+    return null;
+  }
+
+  class Heap {
+    constructor(){this.a=[];}
+    push(v){let i=this.a.length;this.a.push(v);while(i){const p=(i-1)>>1;if(this.a[p].f<v.f || (this.a[p].f===v.f && this.a[p].h<=v.h))break;this.a[i]=this.a[p];i=p;this.a[i]=v;}}
+    pop(){const top=this.a[0],end=this.a.pop();if(this.a.length){this.a[0]=end;let i=0;while(true){let c=i*2+1;if(c>=this.a.length)break;if(c+1<this.a.length && (this.a[c+1].f<this.a[c].f || (this.a[c+1].f===this.a[c].f && this.a[c+1].h<this.a[c].h)))c++;if(this.a[i].f<this.a[c].f || (this.a[i].f===this.a[c].f && this.a[i].h<=this.a[c].h))break;[this.a[i],this.a[c]]=[this.a[c],this.a[i]];i=c;}}return top;}
+    get length(){return this.a.length;}
+  }
+  const tick=()=>new Promise(resolve=>setTimeout(resolve,0));
+
+  // ---------- Compact search encoding ----------
+  // Caps = bitmask over the 20 nodes; a car = node*4 + heading (0..79).
+  const bit=n=>1<<n;
+  const maskOf=caps=>caps.reduce((m,n)=>m|bit(n),0);
+  const NB=new Int8Array(N*4);for(let n=0;n<N;n++)for(let d=0;d<4;d++)NB[n*4+d]=neighbor(n,d);
+  // NEED[car*80 + stand*4 + d]: fewest steps (moves + turns) before a car can push from `stand`
+  // in direction d: already there -> the turns; else Manhattan distance, +1 when its heading does
+  // not reduce the distance (it must turn first, or detour by at least two moves).
+  const NEED=new Uint8Array(80*80);
+  for(let rc=0;rc<80;rc++)for(let st=0;st<N;st++)for(let d=0;d<4;d++){
+    const rn=rc>>2,rd=rc&3,m=manhattan(rn,st);let need;
+    if(m===0)need=turns(rd,d);
+    else{const [rx,ry]=xy(rn),[sx,sy]=xy(st),[dx,dy]=DIR[rd];need=m+((dx&&Math.sign(sx-rx)===dx)||(dy&&Math.sign(sy-ry)===dy)?0:1);}
+    NEED[rc*80+st*4+d]=need;
+  }
+  // PUSHES[c]: stand*4+d for every direction in which a cap at c can be pushed at all.
+  const PUSHES=Array.from({length:N},(_,c)=>{const out=[];for(let d=0;d<4;d++){const st=NB[c*4+opposite(d)];if(st>=0&&NB[c*4+d]>=0)out.push(st*4+d);}return out;});
+  function capsOfMask(m){const a=[];for(let n=0;n<N;n++)if(m&bit(n))a.push(n);return a;}
+  // Per cap layout: matching bounds and the quick deadlock test, cached.
+  function makeInfo(goals) {
+    const dist=reverseDistances(goals),cache=new Map();
+    return m=>{
+      let e=cache.get(m);
+      if(!e){const caps=capsOfMask(m),b=matchCaps(caps,goals,dist);
+        e={caps,sum:b.sum,max:b.max,dead:!!deadlock({caps,robots:[]},goals,()=>b)};
+        if(cache.size>200000)cache.clear();cache.set(m,e);}
+      return e;
+    };
+  }
+
+  // ---------- Solvability oracle: cars one at a time, turning free ----------
+  // Simultaneous steps under the rules above can always be done one car after another, and
+  // turning never blocks anything, so a layout is solvable in the real model exactly when it is
+  // solvable here. This smaller search decides solvability and gives a first (upper-bound) plan.
+  function seqActions(s) {
+    const result=[], caps=new Set(s.caps), robots=new Set(s.robots.map(r=>r.n));
+    s.robots.forEach((r,i)=>{
+      for(let d=0; d<4; d++) {
+        const to=neighbor(r.n,d);
+        if(to<0 || robots.has(to)) continue;
+        if(caps.has(to)) {
+          const dest=neighbor(to,d);
+          if(dest<0 || caps.has(dest) || robots.has(dest)) continue;
+          result.push({robot:i,to,d,capFrom:to,capTo:dest});
+        } else result.push({robot:i,to,d,capFrom:null,capTo:null});
+      }
+    });
+    return result;
+  }
+  async function feasible(initial,goals,{maxNodes=400000,cancel=()=>false}={}) {
+    const info=makeInfo(goals),goalMask=maskOf(goals),R=initial.robots.length;
+    const blockers=(m,r)=>{let c=0;for(const n of r)if((goalMask&bit(n))&&!(m&bit(n)))c++;return c;};
+    const h=(m,r)=>{const e=info(m);if(e.sum===Infinity)return Infinity;
+      if(e.sum===0)return blockers(m,r)?1:0;
+      let best=Infinity;for(const n of r)for(const c of e.caps){const d=manhattan(n,c)-1;if(d<best)best=d;}
+      return e.sum+(best>0?best:0);};
+    const kOf=(m,r)=>m*400+(R===1?r[0]:(r[0]<r[1]?r[0]*20+r[1]:r[1]*20+r[0]));
+    const m0=maskOf(initial.caps),r0=initial.robots.map(r=>r.n),h0=h(m0,r0);
+    if(h0===Infinity)return {status:'unsolvable',expanded:0};
+    const heap=new Heap(),best=new Map([[kOf(m0,r0),0]]);heap.push({m:m0,r:r0,g:0,h:h0,f:h0,parent:null,a:null});
+    let expanded=0;
+    while(heap.length) {
+      if(cancel())return {status:'cancelled'};
+      const node=heap.pop(),{m,r}=node;
+      if(best.get(kOf(m,r))!==node.g)continue;
+      if((m&~goalMask)===0&&!blockers(m,r)){const plan=[];for(let n=node;n.parent;n=n.parent)plan.push(n.a);return {status:'solvable',plan:plan.reverse(),expanded};}
+      if(++expanded>maxNodes)return {status:'unknown',expanded};
+      let occ=0;for(const n of r)occ|=bit(n);
+      for(let i=0;i<R;i++)for(let d=0;d<4;d++) {
+        const to=NB[r[i]*4+d];if(to<0||(occ&bit(to)))continue;
+        let m2=m;
+        if(m&bit(to)){const dest=NB[to*4+d];if(dest<0||(m&bit(dest))||(occ&bit(dest)))continue;m2=(m&~bit(to))|bit(dest);if(info(m2).dead)continue;}
+        const r2=r.slice();r2[i]=to;const k=kOf(m2,r2),g=node.g+1;
+        if(g>=(best.get(k)??Infinity))continue;
+        const ht=h(m2,r2);if(ht===Infinity)continue;
+        best.set(k,g);heap.push({m:m2,r:r2,g,h:ht,f:g+ht,parent:node,a:{robot:i,d}});
+      }
+      if(expanded%1000===0)await tick();
+    }
+    return {status:'unsolvable',expanded};
+  }
+
+  // ---------- Simultaneous model ----------
+  // Options for one car: stay, rotate cw/ccw, and forward when legal (target empty of cars;
+  // a cap in front needs an empty node behind it).
+  function carOptions(code,m,occ,out) {
+    const n=code>>2,d=code&3;out.length=0;
+    out.push([0,code,-1,-1],[2,n*4+((d+1)&3),-1,-1],[3,n*4+((d+3)&3),-1,-1]);
+    const t=NB[n*4+d];
+    if(t>=0&&!(occ&bit(t))){
+      if(m&bit(t)){const dest=NB[t*4+d];if(dest>=0&&!(m&bit(dest))&&!(occ&bit(dest)))out.push([1,t*4+d,t,dest]);}
+      else out.push([1,t*4+d,-1,-1]);
+    }
+    return out;
+  }
+  // All legal joint steps from (m, cars): [ops, cars', m', pushed, actions].
+  function expand(m,cars) {
+    let occ=0;for(const c of cars)occ|=bit(c>>2);
+    const out=[];
+    if(cars.length===1){for(const o of carOptions(cars[0],m,occ,[]))if(o[0]!==0)out.push([[o[0]],[o[1]],o[2]>=0?(m&~bit(o[2]))|bit(o[3]):m,o[2]>=0,1]);return out;}
+    const A=carOptions(cars[0],m,occ,[]),B=carOptions(cars[1],m,occ,[]);
+    for(const a of A)for(const b of B){
+      if(a[0]===0&&b[0]===0)continue;
+      if(a[0]===1&&b[0]===1){const ta=a[1]>>2,tb=b[1]>>2;if(ta===tb||(a[3]>=0&&(a[3]===tb||a[3]===b[3]))||(b[3]>=0&&b[3]===ta))continue;}
+      let m2=m;if(a[2]>=0)m2=(m2&~bit(a[2]))|bit(a[3]);if(b[2]>=0)m2=(m2&~bit(b[2]))|bit(b[3]);
+      out.push([[a[0],b[0]],[a[1],b[1]],m2,a[2]>=0||b[2]>=0,(a[0]!==0)+(b[0]!==0)]);
+    }
+    return out;
+  }
+  const stateCars=s=>s.robots.map(r=>r.n*4+r.d);
+  const fromCode=(m,cars)=>({robots:cars.map(c=>({n:c>>2,d:c&3})),caps:capsOfMask(m)});
+  function jointActions(s) {
+    return expand(maskOf(s.caps),stateCars(s)).map(([ops,cars,m2,pushed,actions])=>({ops,actions,pushed,state:fromCode(m2,cars)}));
+  }
+  // Checked transition from digits, e.g. [1,3] = car 1 forward, car 2 rotate ccw.
+  function applyOps(s,ops) {
+    if(ops.length!==s.robots.length)throw Error('非法動作');
+    const a=jointActions(s).find(b=>b.ops.every((o,i)=>o===ops[i]));
+    if(!a)throw Error('非法動作：'+ops.join(''));
+    return a.state;
+  }
+  const codeKey=(m,cars)=>m*6400+(cars.length===1?cars[0]:(cars[0]<cars[1]?cars[0]*80+cars[1]:cars[1]*80+cars[0]));
+  const key=s=>codeKey(maskOf(s.caps),stateCars(s));
+  // Admissible bound, encoded steps*BIG + actions. Before the first push some car must stand behind
+  // a cap facing the push direction (`ready` steps and actions). After that every step moves each
+  // cap at most once and pushes at most once per car; every push is one action.
+  function makeCodeHeuristic(goals,R,info=makeInfo(goals)) {
+    const goalMask=maskOf(goals);
+    return (m,cars)=>{
+      const e=info(m);
+      if(e.sum===Infinity)return Infinity;
+      if(e.sum===0){let blocking=0;for(const c of cars){const n=c>>2;if((goalMask&bit(n))&&!(m&bit(n)))blocking++;}return blocking?BIG+blocking:0;}
+      let ready=255;
+      for(const c of cars){const row=c*80;for(const cap of e.caps)for(const p of PUSHES[cap]){const v=NEED[row+p];if(v<ready)ready=v;}}
+      return (ready+Math.max(Math.ceil(e.sum/R),e.max))*BIG+e.sum+ready;
+    };
+  }
+  function makeHeuristic(goals,R=2){const h=makeCodeHeuristic(goals,R);return s=>h(maskOf(s.caps),stateCars(s));}
+  // A one-car-at-a-time plan as simultaneous steps: turn the moving car (shortest way), then go.
+  function seqToJoint(initial,seq) {
+    let s=clone(initial);const steps=[];
+    for(const a of seq) {
+      const r=s.robots[a.robot];
+      const need=(a.d-r.d+4)%4,rot=need===3?[3]:need===2?[2,2]:need===1?[2]:[];
+      for(const op of [...rot,1]){const ops=s.robots.map((_,i)=>i===a.robot?op:0);steps.push(ops);s=applyOps(s,ops);}
+    }
+    return steps;
+  }
+  const cost=plan=>plan.length*BIG+plan.reduce((v,ops)=>v+ops.filter(o=>o!==0).length,0);
+  async function solveJoint(initial,goals,{witness=null,bound=Infinity,milliseconds=20000,maxNodes=3000000,cancel=()=>false,progress=null}={}) {
+    const start=performance.now(),info=makeInfo(goals),R=initial.robots.length,heuristic=makeCodeHeuristic(goals,R,info),goalMask=maskOf(goals);
+    let incumbent=null,limit=bound;
+    if(witness&&cost(witness)<limit){incumbent=witness;limit=cost(witness);}
+    const m0=maskOf(initial.caps),c0=stateCars(initial),h0=heuristic(m0,c0);
+    const heap=new Heap(),best=new Map([[codeKey(m0,c0),0]]);
+    if(h0<limit)heap.push({m:m0,c:c0,g:0,h:h0,f:h0,parent:null,ops:null});
+    let expanded=0;
+    const finish=(plan,optimal)=>({status:plan?'solved':'none',plan,optimal,expanded,ms:performance.now()-start});
+    while(heap.length) {
+      if(cancel())return {status:'cancelled'};
+      if(heap.a[0].f>=limit)break;
+      const node=heap.pop(),{m,c}=node;
+      if(best.get(codeKey(m,c))!==node.g)continue;
+      if((m&~goalMask)===0){let ok=true;for(const x of c){const n=x>>2;if((goalMask&bit(n))&&!(m&bit(n)))ok=false;}
+        if(ok){const plan=[];for(let n=node;n.parent;n=n.parent)plan.push(n.ops);return finish(plan.reverse(),true);}}
+      if(++expanded>maxNodes||(expanded%500===0&&performance.now()-start>milliseconds))return finish(incumbent,false);
+      for(const [ops,c2,m2,pushed,actions] of expand(m,c)) {
+        if(pushed&&info(m2).dead)continue;
+        const g=node.g+BIG+actions,k=codeKey(m2,c2);
+        if(g>=(best.get(k)??Infinity))continue;
+        const h=heuristic(m2,c2);if(h===Infinity||g+h>=limit)continue;
+        best.set(k,g);heap.push({m:m2,c:c2,g,h,f:g+h,parent:node,ops});
+      }
+      if(expanded%2000===0){if(progress)progress(expanded);await tick();}
+    }
+    return finish(incumbent,true);
+  }
+
+  // ---------- Whole task: Petoi lifts (start), cars, Petoi places (end) ----------
+  function combos(list,k){const out=[],pick=[];const go=i=>{if(pick.length===k){out.push([...pick]);return;}for(let j=i;j<list.length;j++){pick.push(list[j]);go(j+1);pick.pop();}};go(0);return out;}
+  async function plan(initial,goals,{cancel=()=>false,progress=()=>{},milliseconds=25000,maxNodes=3000000,feasibleNodes=600000}={}) {
+    validate(initial,goals);
+    const t0=performance.now(),bounds=makeBounds(goals);
+    // 1. Fewest caps the Petoi must lift so that the cars can put the rest on goals.
+    let options=[],unknown=false,checked=0;
+    for(let k=0;k<=initial.caps.length&&!options.length;k++) {
+      // Caps that a quick test proves dead are tried first.
+      const proof=deadlock(initial,goals,bounds),suspects=new Set(proof?.nodes||[]);
+      const order=[...initial.caps].sort((a,b)=>(suspects.has(b)-suspects.has(a))||a-b);
+      for(const lift of combos(order,k)) {
+        const sub={robots:initial.robots.map(r=>({...r})),caps:initial.caps.filter(n=>!lift.includes(n))};
+        if(deadlock(sub,goals,bounds))continue;
+        progress({phase:'feasible',lift,checked:++checked});
+        const f=await feasible(sub,goals,{maxNodes:feasibleNodes,cancel});
+        if(f.status==='cancelled')return {status:'cancelled'};
+        if(f.status==='unknown')unknown=true;
+        if(f.status==='solvable')options.push({lift,state:sub,witness:seqToJoint(sub,f.plan)});
+      }
+    }
+    if(!options.length)return {status:'failed',reason:unknown?'可解性檢查超出上限':'找不到可行的 Petoi 方案',ms:performance.now()-t0};
+    // 2. Shortest simultaneous car plan; with several lift choices, keep the best one.
+    options.sort((a,b)=>cost(a.witness)-cost(b.witness));
+    let bestOption=null,bestPlan=null,optimal=true,expanded=0;
+    for(const option of options) {
+      const r=await solveJoint(option.state,goals,{witness:option.witness,bound:bestPlan?cost(bestPlan):Infinity,milliseconds,maxNodes,cancel,progress:n=>progress({phase:'search',lift:option.lift,expanded:expanded+n})});
+      if(r.status==='cancelled')return {status:'cancelled'};
+      expanded+=r.expanded;optimal=optimal&&r.optimal;
+      if(r.plan&&(!bestPlan||cost(r.plan)<cost(bestPlan))){bestPlan=r.plan;bestOption=option;}
+    }
+    return buildResult(initial,goals,bestOption.lift,bestPlan,{optimal,expanded,ms:performance.now()-t0,proof:deadlock(initial,goals,bounds)});
+  }
+  // Full step list: Petoi lifts, car steps, Petoi places; each Petoi step keeps every car still.
+  function buildResult(initial,goals,lift,carPlan,info={}) {
+    const steps=[],states=[clone(initial)];
+    for(const cap of lift){const last=states.at(-1);steps.push({type:'petoi',phase:'lift',cap});states.push({robots:last.robots.map(r=>({...r})),caps:last.caps.filter(n=>n!==cap)});}
+    for(const ops of carPlan){steps.push({type:'cars',ops:[...ops]});states.push(applyOps(states.at(-1),ops));}
+    const empty=goals.filter(g=>!states.at(-1).caps.includes(g));
+    for(const goal of empty){const last=states.at(-1);steps.push({type:'petoi',phase:'place',cap:goal});states.push({robots:last.robots.map(r=>({...r})),caps:[...last.caps,goal].sort((a,b)=>a-b)});}
+    if(!solved(states.at(-1),goals))throw Error('計畫重播未完成所有終點');
+    return {status:'solved',lift:[...lift],placed:empty,steps,states,carSteps:carPlan.length,
+      actions:carPlan.reduce((v,ops)=>v+ops.filter(o=>o!==0).length,0),
+      sequence:sequence(steps,initial.robots.length),...info};
+  }
+  // Pocketbot program string: per step 3 digits = Petoi (1 none, 2 acting), car 1, car 2.
+  function sequence(steps,robotCount=2) {
+    return steps.map(st=>st.type==='petoi'?'2'+'0'.repeat(MAX_ROBOTS):'1'+Array.from({length:MAX_ROBOTS},(_,i)=>i<robotCount?st.ops[i]:0).join('')).join(',');
+  }
+  // Inverse of sequence(): replays a string from the start, checking every step.
+  function replaySequence(initial,goals,text,lift=[]) {
+    let s=clone(initial);const states=[clone(s)],lifts=[...lift];
+    for(const token of text.split(',').map(t=>t.trim()).filter(Boolean)) {
+      if(!/^[12][0-3]{2}$/.test(token))throw Error('指令格式錯誤：'+token);
+      if(token[0]==='2') {
+        if(token!=='200')throw Error('Petoi 介入時車輛必須停止：'+token);
+        if(lifts.length){const cap=lifts.shift();s={robots:s.robots,caps:s.caps.filter(n=>n!==cap)};}
+        else{const g=goals.find(g=>!s.caps.includes(g)&&!s.robots.some(r=>r.n===g));if(g===undefined)throw Error('沒有可放瓶蓋的空終點');s={robots:s.robots,caps:[...s.caps,g].sort((a,b)=>a-b)};}
+      } else s=applyOps(s,s.robots.map((_,i)=>Number(token[i+1])));
+      states.push(clone(s));
+    }
+    return states;
+  }
+
+  // ---------- Scenarios (two cars, headings 0 = north) ----------
+  function rng(seed){let a=seed>>>0;return()=>{a+=0x6D2B79F5;let t=a;t=Math.imul(t^(t>>>15),t|1);t^=t+Math.imul(t^(t>>>7),t|61);return((t^(t>>>14))>>>0)/4294967296;};}
+  function shuffled(list,random){const a=[...list];for(let i=a.length-1;i>0;i--){const j=Math.floor(random()*(i+1));[a[i],a[j]]=[a[j],a[i]];}return a;}
+  function randomLayout(random) {
+    const nodes=shuffled(Array.from({length:N},(_,i)=>i),random);
+    return {caps:nodes.slice(0,6).sort((a,b)=>a-b),robots:nodes.slice(6,8).map(n=>({n,d:Math.floor(random()*4)}))};
+  }
+  // Random layout the cars can finish without the Petoi: at most two caps already on goals.
+  async function solvableRandom(seed=1) {
+    const random=rng(seed),goals=[...GOALS],bounds=makeBounds(goals);
+    for(let attempt=0;attempt<400;attempt++) {
+      const s=randomLayout(random);
+      if(goalCount(s,goals)>2||deadlock(s,goals,bounds))continue;
+      const f=await feasible(s,goals,{maxNodes:60000});
+      if(f.status==='solvable'&&f.plan.length>0)return {initial:s,goals,seed};
+    }
+    throw Error('隨機生成失敗');
+  }
+  const fixed=(caps,robots)=>({initial:{caps,robots:robots.map(([n,d])=>({n,d}))},goals:[...GOALS]});
+  const SCENES={
+    demo:()=>fixed([6,8,9,10,14,15],[[12,0],[17,0]]),
+    ongoal:()=>fixed([0,1,4,7,10,14],[[5,0],[13,0]]),
+    edge:()=>fixed([8,9,10,11,13,15],[[16,0],[17,0]]),
+    bottom:()=>fixed([6,8,9,10,14,19],[[12,0],[17,0]]),
+    frozen:()=>fixed([8,9,10,12,13,14],[[7,3],[11,3]]),
+    corner:()=>fixed([12,15,16,17,18,19],[[8,2],[9,0]]),
+  };
+  async function scenario(name,seed=12) {
+    if(name==='random')return solvableRandom(seed);
+    if(name==='arbitrary'){const s=randomLayout(rng(seed));return {initial:s,goals:[...GOALS],seed};}
+    return {...(SCENES[name]||SCENES.demo)(),seed};
+  }
+  return {W,H,N,GOALS,MAX_GOALS,MAX_ROBOTS,DIR,OP_NAMES,BIG,xy,neighbor,opposite,clone,done,solved,goalCount,validate,validateInitial,
+    reverseDistances,makeBounds,deadlock,frozenCaps,feasible,seqActions,jointActions,applyOps,key,makeHeuristic,seqToJoint,cost,
+    solveJoint,plan,buildResult,sequence,replaySequence,scenario,solvableRandom};
+})();
+
+</script>
+<script>
+(() => {
+  'use strict';
+  const root=document.getElementById('pocket-push-sim'), P=globalThis.PocketPlanner;
+  const $=id=>root.querySelector('#pp-'+id), canvas=$('canvas'),ctx=canvas.getContext('2d');
+  const HEADING=['北','東','南','西'];
+  let scene='demo',seed=12,data,steps=[],states=[],index=0,result=null,timer=null,epoch=0,animation=null,busy=false;
+  // Custom layout editor: goals, caps, and cars with headings.
+  let editor={goals:[],caps:[],robots:[]},tool='goal',cursor=0,editing=false,editNote='';
+  let colors={},size={w:500,h:440},points=[];
+  const colorProbe=document.createElement('span');colorProbe.hidden=true;root.appendChild(colorProbe);
+  function color(name,fallback='--foreground') { colorProbe.style.color=`var(${name}, var(${fallback}, CanvasText))`;return getComputedStyle(colorProbe).color; }
+  function palette(){colors={fg:color('--foreground'),muted:color('--muted-foreground'),grid:color('--border'),surface:color('--background'),car:color('--viz-series-1','--blue'),cap:color('--viz-series-2','--orange'),alert:color('--destructive','--red'),goal:color('--viz-series-3','--green')};}
+  function geometry(){
+    const rect=canvas.getBoundingClientRect(),dpr=window.devicePixelRatio||1;
+    size={w:Math.max(250,rect.width),h:rect.height};canvas.width=Math.round(size.w*dpr);canvas.height=Math.round(size.h*dpr);ctx.setTransform(dpr,0,0,dpr,0,0);
+    const step=Math.min((size.w-72)/3,(size.h-88)/4),left=(size.w-step*3)/2,top=(size.h-step*4)/2+12;
+    points=Array.from({length:20},(_,n)=>({x:left+(n%4)*step,y:top+Math.floor(n/4)*step}));
+  }
+  const pos=n=>`(${P.xy(n)})`;
+  function roundedRect(x,y,w,h,r){ctx.beginPath();ctx.roundRect(x,y,w,h,r);}
+  function carStepText(i,s){
+    const st=steps[i];if(!st||st.type!=='cars')return '';
+    const from=states[i],to=states[i+1];
+    return st.ops.map((op,k)=>{
+      const a=from.robots[k],b=to.robots[k],name=`車 ${k+1}`;
+      if(op===0)return `${name} 停`;
+      if(op===2||op===3)return `${name} ${op===2?'順時針':'逆時針'}轉向（朝${HEADING[b.d]}）`;
+      const pushed=from.caps.includes(b.n)?`，把瓶蓋從 ${pos(b.n)} 推到 ${pos(P.neighbor(b.n,b.d))}`:'';
+      return `${name} 前進 ${pos(a.n)} → ${pos(b.n)}${pushed}`;
+    }).join('；');
+  }
+  function draw(){
+    palette();ctx.clearRect(0,0,size.w,size.h);if(!data)return;
+    const state=states[index]||data.initial,step=points[1].x-points[0].x;
+    ctx.lineWidth=1.5;ctx.strokeStyle=colors.grid;
+    for(let n=0;n<20;n++)for(const d of [1,2]){const to=P.neighbor(n,d);if(to>=0){ctx.beginPath();ctx.moveTo(points[n].x,points[n].y);ctx.lineTo(points[to].x,points[to].y);ctx.stroke();}}
+    ctx.font=getComputedStyle(root).font;ctx.textAlign='center';ctx.textBaseline='middle';
+    for(let x=0;x<4;x++){ctx.fillStyle=colors.muted;ctx.fillText('x='+x,points[x].x,points[x].y-32);}
+    for(let y=0;y<5;y++){ctx.fillStyle=colors.muted;ctx.fillText(String(y),points[y*4].x-34,points[y*4].y);}
+    for(const p of points){ctx.fillStyle=colors.grid;ctx.beginPath();ctx.arc(p.x,p.y,3,0,Math.PI*2);ctx.fill();}
+    for(const n of data.goals){const p=points[n];ctx.strokeStyle=colors.goal;ctx.lineWidth=1.8;ctx.setLineDash([4,4]);ctx.beginPath();ctx.arc(p.x,p.y,Math.min(21,step*.24),0,Math.PI*2);ctx.stroke();ctx.setLineDash([]);}
+    if(editing){const p=points[cursor];ctx.strokeStyle=colors.fg;ctx.lineWidth=1.5;ctx.globalAlpha=document.activeElement===canvas?.9:.35;ctx.strokeRect(p.x-step*.3,p.y-step*.3,step*.6,step*.6);ctx.globalAlpha=1;}
+    const st=steps[index],next=states[index+1];
+    // Preview of the next step.
+    if(st?.type==='petoi'){const p=points[st.cap];ctx.strokeStyle=colors.alert;ctx.globalAlpha=.85;ctx.lineWidth=3;ctx.setLineDash([7,5]);ctx.beginPath();ctx.arc(p.x,p.y,Math.min(19,step*.22),0,Math.PI*2);ctx.stroke();ctx.setLineDash([]);ctx.globalAlpha=1;}
+    else if(st?.type==='cars'){
+      ctx.strokeStyle=colors.car;ctx.globalAlpha=.45;ctx.lineWidth=5;
+      st.ops.forEach((op,k)=>{const a=state.robots[k],b=next.robots[k];
+        if(op===1){ctx.beginPath();ctx.moveTo(points[a.n].x,points[a.n].y);ctx.lineTo(points[b.n].x,points[b.n].y);if(state.caps.includes(b.n)){const c=P.neighbor(b.n,b.d);ctx.lineTo(points[c].x,points[c].y);}ctx.stroke();}
+        else if(op){const p=points[a.n],r=Math.min(26,step*.32),base=(a.d*90-90)*Math.PI/180,sweep=(op===2?1:-1)*Math.PI/2;ctx.beginPath();ctx.arc(p.x,p.y,r,base,base+sweep,op===3);ctx.stroke();}
+      });ctx.globalAlpha=1;
+    }
+    let fraction=0;
+    if(animation){fraction=Math.min(1,(performance.now()-animation.start)/animation.duration);fraction=fraction*fraction*(3-2*fraction);}
+    const moving=animation?steps[animation.index]:null,after=animation?states[animation.index+1]:null;
+    // Caps: pushed caps slide; a lifted cap fades out; a placed cap fades in.
+    const capRadius=Math.min(13,step*.16);
+    const drawCap=(p,n,alpha=1)=>{ctx.fillStyle=colors.cap;ctx.globalAlpha=.9*alpha;ctx.beginPath();ctx.arc(p.x,p.y,capRadius,0,Math.PI*2);ctx.fill();ctx.globalAlpha=alpha;if(data.goals.includes(n)){ctx.fillStyle=colors.surface;ctx.fillText('✓',p.x,p.y);}ctx.globalAlpha=1;};
+    const flagged=new Set(result?.lift?.length&&index<result.lift.length?result.lift.slice(index):[]);
+    state.caps.forEach(n=>{
+      let p=points[n],alpha=1;
+      if(moving?.type==='cars'){const k=moving.ops.findIndex((op,i)=>op===1&&after.robots[i].n===n);if(k>=0){const end=points[P.neighbor(n,after.robots[k].d)];p={x:p.x+(end.x-p.x)*fraction,y:p.y+(end.y-p.y)*fraction};}}
+      if(moving?.type==='petoi'&&moving.phase==='lift'&&moving.cap===n)alpha=1-fraction;
+      if(flagged.has(n)){ctx.fillStyle=colors.alert;ctx.globalAlpha=.9*alpha;ctx.beginPath();ctx.arc(p.x,p.y,capRadius,0,Math.PI*2);ctx.fill();ctx.globalAlpha=1;}
+      else drawCap(p,n,alpha);
+    });
+    if(moving?.type==='petoi'&&moving.phase==='place')drawCap(points[moving.cap],moving.cap,fraction);
+    state.robots.forEach((r,i)=>{
+      let p=points[r.n],angle=r.d*90;
+      if(moving?.type==='cars'){const op=moving.ops[i],b=after.robots[i];
+        if(op===1){const end=points[b.n];p={x:p.x+(end.x-p.x)*fraction,y:p.y+(end.y-p.y)*fraction};}
+        else if(op===2||op===3)angle+=(op===2?90:-90)*fraction;}
+      const width=Math.min(34,step*.43);ctx.fillStyle=colors.car;ctx.globalAlpha=.14;roundedRect(p.x-width/2,p.y-width/2,width,width,5);ctx.fill();ctx.globalAlpha=1;ctx.strokeStyle=colors.car;ctx.lineWidth=2;ctx.stroke();ctx.fillStyle=colors.fg;ctx.fillText(String(i+1),p.x,p.y);
+      const rad=angle*Math.PI/180,dx=Math.sin(rad),dy=-Math.cos(rad),px=p.x+dx*width*.62,py=p.y+dy*width*.62;
+      ctx.fillStyle=colors.car;ctx.beginPath();ctx.moveTo(px+dx*5,py+dy*5);ctx.lineTo(px-dx*2-dy*5,py-dy*2+dx*5);ctx.lineTo(px-dx*2+dy*5,py-dy*2-dx*5);ctx.closePath();ctx.fill();
+    });
+    if(animation){if(fraction<1)requestAnimationFrame(draw);else{animation=null;index++;render();save();if(timer)timer=setTimeout(advance,360);}}
+  }
+  function save(){if(window.openai?.setWidgetState)window.openai.setWidgetState({modelContent:{scenario:scene,seed,step:index,status:result?.status,sequence:result?.sequence||null,goals:data?.goals.map(P.xy)},privateContent:{version:5,scene,seed,index,custom:editor}}).catch(()=>{});}
+  function stop(){if(timer)clearTimeout(timer);timer=null;$('play').textContent='播放';}
+  function renderProgram(){
+    if(!result||result.status!=='solved'){$('program').hidden=true;return;}
+    $('program').hidden=false;
+    $('poses').textContent='起始擺放：'+data.initial.robots.map((r,i)=>`車 ${i+1} 在 ${pos(r.n)} 朝${HEADING[r.d]}`).join('；')+'。';
+    const tokens=result.sequence.split(','),box=$('seq');
+    if(box.childElementCount!==tokens.length){box.textContent='';tokens.forEach((t,i)=>{const span=document.createElement('span');span.textContent=t;if(t[0]==='2')span.classList.add('petoi');box.appendChild(span);if(i<tokens.length-1)box.appendChild(document.createTextNode(','));});}
+    [...box.querySelectorAll('span')].forEach((span,i)=>{span.classList.toggle('now',i===index);span.classList.toggle('past',i<index);});
+  }
+  function render(){
+    const total=steps.length,s=states[index]||data.initial,done=!editing&&P.solved(s,data.goals);
+    $('summary').textContent=`${data.initial.robots.length} 台車 · ${data.initial.caps.length} 個瓶蓋 · ${data.goals.length} 個終點 · 同時移動 · 最少拍數 · 循線／只推不拉`;
+    $('goals').textContent='終點：'+([...data.goals].sort((a,b)=>a-b).map(pos).join('、')||'尚未設定');
+    $('step').textContent=`${index} / ${total} 拍`;
+    $('prev').disabled=index===0||!!animation||busy;$('next').disabled=index>=total||!!animation||busy;$('play').disabled=!total||!!animation||busy;
+    $('play').textContent=timer?'暫停':total>0&&index===total?'重新播放':'播放';
+    if(editing){renderEditor();draw();return;}
+    if(busy){draw();return;}
+    const st=steps[index],lifts=result?.lift?.length||0;
+    if(result?.status==='failed'){$('status').textContent='規劃失敗';$('detail').textContent=result.reason;}
+    else if(done){$('status').textContent='完成：所有終點各有一個瓶蓋';$('detail').textContent='車輛停止，等待下一次任務。';}
+    else if(st?.type==='petoi'&&st.phase==='lift'){
+      $('status').textContent=`Petoi 開始前拿走瓶蓋 · 第 ${index+1} / ${lifts} 個（模擬）`;
+      $('detail').textContent=`下一步（指令 200）：Petoi 吸起 ${pos(st.cap)} 的瓶蓋並帶出場外，車都停止。原因：${result.proof?.reason||'車輛無法把所有瓶蓋推進終點'}。`;
+    }
+    else if(st?.type==='petoi'){
+      const k=index-(total-lifts)+1;
+      $('status').textContent=`Petoi 結束後放回瓶蓋 · 第 ${k} / ${lifts} 個（模擬）`;
+      $('detail').textContent=`下一步（指令 200）：Petoi 把瓶蓋放到空的終點 ${pos(st.cap)}，車都停止。`;
+    }
+    else if(result?.status==='solved'){
+      const carIndex=index-lifts;
+      $('status').textContent=`${result.optimal?'可執行最短計畫':'可執行計畫（未證明最短）'} · 第 ${carIndex+1} / ${result.carSteps} 拍 · 已到終點 ${P.goalCount(s,data.goals)} / ${data.goals.length}`;
+      $('detail').textContent=st?`下一步（指令 ${result.sequence.split(',')[index]}）：${carStepText(index)}。`:'';
+    }
+    const notice=result?.status==='solved'&&lifts?{type:'PETOI_PLAN',simulation:true,
+      lift_at_start:result.lift.map((n,i)=>({order:i+1,position:P.xy(n)})),
+      place_at_end:result.placed.map((n,i)=>({order:i+1,goal:P.xy(n)})),
+      reason:result.proof?.code||'CARS_CANNOT_FINISH',message:result.proof?.reason||'車輛無法把所有瓶蓋推進終點',
+      robots_wait:'All Pocketbots stay (200) while the Petoi acts',sequence:result.sequence}:null;
+    $('handoff').hidden=!notice;$('json').textContent=notice?JSON.stringify(notice,null,2):'';
+    $('meta').textContent=result?.status==='solved'?`A* · 搜尋 ${result.expanded.toLocaleString()} 個局面 · ${(result.ms/1000).toFixed(2)} 秒 · 車輛 ${result.carSteps} 拍、${result.actions} 個動作${lifts?` · Petoi 開頭拿走 ${lifts} 個、結尾放回 ${lifts} 個`:' · 不需 Petoi'} · ${result.optimal?'已證明最少拍數':'時限內未證明最短'}`:'';
+    renderProgram();
+    draw();
+  }
+  function editorFrom(d){editor={goals:[...d.goals],caps:[...d.initial.caps],robots:d.initial.robots.map(r=>({n:r.n,d:r.d}))};}
+  function editorData(){return {initial:{caps:[...editor.caps].sort((a,b)=>a-b),robots:editor.robots.map(r=>({n:r.n,d:r.d}))},goals:[...editor.goals].sort((a,b)=>a-b),custom:true};}
+  function editorProblems(){
+    const g=editor.goals.length,c=editor.caps.length,r=editor.robots.length,problems=[];
+    if(!g)problems.push('至少放 1 個終點');
+    if(c!==g)problems.push(`瓶蓋 ${c} 個，需等於終點 ${g} 個`);
+    if(!r)problems.push('至少放 1 台車');
+    return problems;
+  }
+  function renderEditor(){
+    const problems=editorProblems();
+    $('count').textContent=`終點 ${editor.goals.length} / 最多 ${P.MAX_GOALS} · 瓶蓋 ${editor.caps.length} · 車 ${editor.robots.length} / 最多 ${P.MAX_ROBOTS}`+(editor.robots.length?` · ${editor.robots.map((r,i)=>`車 ${i+1} 朝${HEADING[r.d]}`).join('、')}`:'');
+    $('status').textContent=problems.length?'自訂局面：'+problems.join('；'):'自訂局面已就緒，按「規劃」開始搜尋最短計畫';
+    $('detail').textContent=editNote||`游標 ${pos(cursor)}：也可在圖上用方向鍵移動、Enter 擺放。`;
+    $('meta').textContent='';$('handoff').hidden=true;$('program').hidden=true;$('step').textContent='0 / 0 拍';
+    $('plan').disabled=!!problems.length;$('play').disabled=$('prev').disabled=$('next').disabled=true;
+  }
+  function enterEdit(){
+    stop();animation=null;epoch++;busy=false;steps=[];index=0;result=null;editing=true;
+    data=editorData();states=[P.clone(data.initial)];if(!points.length)geometry();render();
+  }
+  function editNode(n){
+    if(scene!=='custom')return;
+    const isGoal=editor.goals.includes(n),isCap=editor.caps.includes(n),car=editor.robots.find(r=>r.n===n);
+    const remove=k=>{editor[k]=editor[k].filter(v=>(v.n??v)!==n);};
+    let note='';
+    if(tool==='erase'){remove('goals');remove('caps');remove('robots');}
+    else if(tool==='goal'){
+      if(isGoal)remove('goals');
+      else if(editor.goals.length>=P.MAX_GOALS)note=`終點最多 ${P.MAX_GOALS} 個。`;
+      else editor.goals.push(n);
+    }else if(tool==='cap'){
+      if(isCap)remove('caps');
+      else if(car)note='這個交叉點已有車。';
+      else if(editor.caps.length>=P.MAX_GOALS)note=`瓶蓋最多 ${P.MAX_GOALS} 個。`;
+      else editor.caps.push(n);
+    }else{
+      if(car){car.d=(car.d+1)%4;note=`車 ${editor.robots.indexOf(car)+1} 改為朝${HEADING[car.d]}。`;}
+      else if(isCap)note='這個交叉點已有瓶蓋。';
+      else if(editor.robots.length>=P.MAX_ROBOTS)note=`最多 ${P.MAX_ROBOTS} 台車；用「清除」移除後再放。`;
+      else editor.robots.push({n,d:0});
+    }
+    cursor=n;editNote=note;enterEdit();save();
+  }
+  function setScene(next){
+    scene=next;$('scene').value=scene;$('new').hidden=!['random','arbitrary'].includes(scene);
+    $('editor').hidden=scene!=='custom';canvas.classList.toggle('sim-editing',scene==='custom');canvas.tabIndex=scene==='custom'?0:-1;
+  }
+  function advance(){if(animation)return;if(index>=steps.length){stop();render();return;}
+    animation={start:performance.now(),duration:matchMedia('(prefers-reduced-motion: reduce)').matches?1:430,index};render();
+  }
+  async function run(restoreIndex=0){
+    stop();animation=null;const token=++epoch;steps=[];index=0;result=null;busy=true;
+    $('program').hidden=true;$('handoff').hidden=true;$('meta').textContent='';$('detail').textContent='';
+    if(scene==='custom'){const problems=editorProblems();if(problems.length){enterEdit();return;}data=editorData();editing=false;}
+    else{editing=false;$('status').textContent='正在產生局面…';data=await P.scenario(scene,seed);if(token!==epoch)return;}
+    states=[P.clone(data.initial)];$('status').textContent='正在檢查可解性與 Petoi 需求…';$('plan').disabled=true;
+    geometry();render();await new Promise(r=>setTimeout(r,30));
+    try{
+      const answer=await P.plan(data.initial,data.goals,{cancel:()=>token!==epoch,progress:p=>{
+        if(token!==epoch)return;
+        $('status').textContent=p.phase==='feasible'?(p.lift.length?`檢查 Petoi 拿走 ${p.lift.map(pos).join('、')} 後車輛能否完成…`:'檢查車輛能否獨力完成…'):`搜尋最短同時移動計畫…已搜尋 ${p.expanded.toLocaleString()} 個局面`;}});
+      if(token!==epoch||answer.status==='cancelled')return;
+      result=answer;busy=false;
+      if(answer.status==='solved'){steps=answer.steps;states=answer.states;index=Math.min(restoreIndex,steps.length);}
+      render();
+    }catch(error){busy=false;$('status').textContent='規劃失敗';$('detail').textContent=error.message;}
+    finally{if(token===epoch){busy=false;$('plan').disabled=false;render();}}
+  }
+  $('scene').addEventListener('change',()=>{
+    const next=$('scene').value;
+    if(next==='custom'&&!editor.goals.length&&!editor.caps.length&&!editor.robots.length&&data)editorFrom(data);
+    setScene(next);editNote='';
+    if(next==='custom'){enterEdit();save();}else run().then(save);
+  });
+  root.querySelectorAll('input[name="pp-tool"]').forEach(input=>input.addEventListener('change',()=>{tool=input.value;editNote='';if(editing)render();}));
+  $('clear').addEventListener('click',()=>{editor={goals:[],caps:[],robots:[]};editNote='';enterEdit();save();});
+  $('load').addEventListener('click',async()=>{editorFrom(await P.scenario('demo'));editNote='';enterEdit();save();});
+  canvas.addEventListener('click',event=>{
+    if(scene!=='custom')return;
+    const rect=canvas.getBoundingClientRect(),x=event.clientX-rect.left,y=event.clientY-rect.top,step=points[1].x-points[0].x;
+    let best=-1,bestD=Infinity;points.forEach((p,n)=>{const d=Math.hypot(p.x-x,p.y-y);if(d<bestD){bestD=d;best=n;}});
+    if(best>=0&&bestD<step*.45)editNode(best);
+  });
+  canvas.addEventListener('keydown',event=>{
+    if(scene!=='custom')return;
+    const dir={ArrowUp:0,ArrowRight:1,ArrowDown:2,ArrowLeft:3}[event.key];
+    if(dir!==undefined){event.preventDefault();const to=P.neighbor(cursor,dir);if(to>=0){cursor=to;if(editing)render();else draw();}}
+    else if(event.key==='Enter'||event.key===' '){event.preventDefault();editNode(cursor);}
+  });
+  canvas.addEventListener('focus',()=>draw());canvas.addEventListener('blur',()=>draw());
+  $('copy').addEventListener('click',async()=>{
+    if(!result?.sequence)return;
+    try{await navigator.clipboard.writeText(result.sequence);$('copied').textContent='已複製';}
+    catch(_){const r=document.createRange();r.selectNodeContents($('seq'));const sel=getSelection();sel.removeAllRanges();sel.addRange(r);$('copied').textContent='已選取，請按 Ctrl+C 複製';}
+  });
+  $('new').addEventListener('click',()=>{seed=(seed+1)>>>0;run().then(save);});
+  $('plan').addEventListener('click',()=>run(0).then(save));
+  $('prev').addEventListener('click',()=>{stop();index=Math.max(0,index-1);render();save();});
+  $('next').addEventListener('click',()=>{stop();advance();save();});
+  $('play').addEventListener('click',()=>{if(timer){stop();render();save();return;}if(index>=steps.length)index=0;timer=setTimeout(advance,20);render();save();});
+  new ResizeObserver(()=>{geometry();draw();}).observe(canvas);
+  new MutationObserver(()=>draw()).observe(document.documentElement,{attributes:true,attributeFilter:['class','style','data-theme']});
+  const SCENES=['demo','random','arbitrary','ongoal','edge','bottom','frozen','corner','custom'];
+  const nodeList=v=>Array.isArray(v)&&v.every(n=>Number.isInteger(n)&&n>=0&&n<P.N)?[...new Set(v)]:[];
+  const carList=v=>Array.isArray(v)?v.filter(r=>Number.isInteger(r?.n)&&r.n>=0&&r.n<P.N&&Number.isInteger(r.d)&&r.d>=0&&r.d<4).slice(0,P.MAX_ROBOTS).map(r=>({n:r.n,d:r.d})):[];
+  function restoreCustom(c){if(c)editor={goals:nodeList(c.goals),caps:nodeList(c.caps),robots:carList(c.robots)};}
+  const validSaved=saved=>saved?.version===5&&SCENES.includes(saved.scene);
+  const stored=window.openai?.widgetState?.privateContent;
+  if(validSaved(stored)){seed=Number.isInteger(stored.seed)?stored.seed:12;restoreCustom(stored.custom);setScene(stored.scene);}
+  window.addEventListener('openai:set_globals',event=>{
+    const saved=event.detail?.globals?.widgetState?.privateContent;if(!validSaved(saved))return;
+    const nextSeed=Number.isInteger(saved.seed)?saved.seed:12;
+    if(saved.scene===scene&&nextSeed===seed&&(scene!=='custom'||JSON.stringify(saved.custom)===JSON.stringify(editor)))return;
+    seed=nextSeed;restoreCustom(saved.custom);setScene(saved.scene);
+    if(scene==='custom')enterEdit();else run(saved.index||0);
+  });
+  if(scene==='custom')enterEdit();else run(validSaved(stored)?stored.index||0:0);
+})();
+</script>

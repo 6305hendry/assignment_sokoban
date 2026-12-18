@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Pocketbot Cap-Pushing Path Planning: Algorithm Description</title>
+<style>
+@page{size:A4;margin:20mm 18mm 20mm 18mm}
+body{font:10.5pt/1.5 "Segoe UI",Arial,sans-serif;color:#111;margin:0}
+h1{font-size:19pt;line-height:1.15;margin:0 0 4pt;color:#1240e0}
+.sub{color:#444;margin:0 0 14pt;font-size:10pt}
+h2{font-size:13pt;margin:16pt 0 6pt;color:#1240e0;break-after:avoid}
+p{margin:0 0 7pt}
+ul,ol{margin:0 0 8pt;padding-left:18pt}li{margin:0 0 3pt}
+table{border-collapse:collapse;width:100%;margin:4pt 0 10pt;font-size:9.5pt;break-inside:avoid}
+th,td{border:1px solid #c9d1ea;padding:4pt 6pt;text-align:left;vertical-align:top}
+th{background:#eef2ff}
+.eq{font-family:"Cambria Math","Times New Roman",serif;font-size:11.5pt;text-align:center;margin:6pt 0 9pt}
+.eq i{font-style:italic}
+code{font-family:Consolas,monospace;font-size:9.5pt;background:#f2f4fa;padding:0 2pt;overflow-wrap:anywhere}
+.box{border:1px solid #1240e0;background:#eef2ff;padding:8pt 10pt;margin:8pt 0 12pt;break-inside:avoid}
+.box a{color:#1240e0;font-weight:600}
+figure{margin:6pt 0 10pt;text-align:center;break-inside:avoid}
+figure img{width:52%;border:1px solid #c9d1ea}
+figcaption{font-size:9pt;color:#444;margin-top:4pt}
+</style>
+</head>
+<body>
+<h1>Pocketbot Cap-Pushing Path Planning: Algorithm Description</h1>
+<p class="sub">NTNU team · Assignment 3, Vision-Based Sokoban with Petoi and Pocketbot · updated 17 December 2026</p>
+
+<p>We plan the motions of two Pocketbots with a centralized A* search over the joint state of both cars and all bottle caps. In every time step both cars act at the same time: stay, move forward, or turn 90°. The planner returns the plan with the fewest time steps and, among those, the fewest car actions, and writes it as a program string for the Pocketbots. When the cars cannot finish a layout, the Petoi lifts the fewest possible caps off the field before the cars start and puts them on the empty goals at the end.</p>
+
+<div class="box">
+<strong>Interactive simulator:</strong> <a href="https://claude.ai/artifact/EiNgLr9x8yinJh7u8ZDvwo">https://claude.ai/artifact/EiNgLr9x8yinJh7u8ZDvwo</a><br>
+Anyone with the link can open it; no Claude account or sign-in is needed. It plans and plays back example layouts step by step, shows the program string, and lets you place goals, caps and cars (with headings) by clicking (scene “自訂局面”). The interface is in Traditional Chinese.
+</div>
+
+<h2>1. Problem definition and model</h2>
+<p>The map is the 3 × 4 grid of squares on <code>grid_map_3x4_A3.png</code>. Cars follow the black lines, so cars and caps stand on the 4 × 5 = 20 line intersections. The origin is the top-left intersection; x grows to the right and y grows downwards (north is up).</p>
+<table>
+<tr><th style="width:24%">Item</th><th>Setting</th></tr>
+<tr><td>Objects</td><td>2 Pocketbots on the field (about 6 × 6 cm), 6 caps, 6 goals. For a live demonstration: 1–2 cars and 1–8 cap–goal pairs. A third Pocketbot serves as an IR beacon off the field: it relays commands from the laptop and is not part of the plan</td></tr>
+<tr><td>Default goals</td><td>(0,0), (1,0), (2,0), (3,0), (0,1), (1,1)</td></tr>
+<tr><td>Car actions</td><td>Each time step every car does one action: <b>0</b> stay, <b>1</b> move forward to the next intersection, <b>2</b> turn 90° clockwise, <b>3</b> turn 90° counter-clockwise. Moving forward into a cap pushes it one intersection further</td></tr>
+<tr><td>Simultaneous moves</td><td>Both cars act in the same time step</td></tr>
+<tr><td>Collision rules</td><td>A car never enters an intersection that is occupied by a car at the start of the step (no following, no swapping). The destinations of cars and pushed caps must all differ. A pushed cap needs an empty intersection inside the map behind it; one push moves one cap</td></tr>
+<tr><td>Cost</td><td>Fewest time steps first; among plans with equally few steps, fewest car actions (non-zero digits)</td></tr>
+<tr><td>Start rule</td><td>Caps and cars may start anywhere, goals included; the number of caps equals the number of goals</td></tr>
+<tr><td>Goal condition</td><td>Every goal holds one cap; caps are interchangeable</td></tr>
+</table>
+<p>A state consists of the position and heading of each car and the positions of all caps. Planning means finding the cheapest sequence of joint steps from the start state to a state in which every goal holds a cap.</p>
+
+<h2>2. Algorithm: centralized A* search</h2>
+<p>The planner uses centralized A* search, also called joint-state-space A*. Both cars and all caps form one state, and one search runs over the state graph. In each state the planner lists every combination of the two cars’ actions that obeys the collision rules (at most 15, since “both stay” is excluded). This lets it plan cars that work in parallel, give way, or push together.</p>
+<div style="break-inside:avoid"><p>For every state <i>n</i> waiting to be expanded, A* computes</p>
+<p class="eq"><i>f</i>(<i>n</i>) = <i>g</i>(<i>n</i>) + <i>h</i>(<i>n</i>)</p></div>
+<p>where <i>g</i>(<i>n</i>) is the cost already spent and <i>h</i>(<i>n</i>) a lower bound on the remaining cost. Costs are compared lexicographically (steps first, then actions); the planner encodes them as steps × 1000 + actions. The search proceeds as follows:</p>
+<ol>
+<li>Put the start state in a priority queue ordered by <i>f</i>, smallest first.</li>
+<li>Remove the state with the smallest <i>f</i>. If every remaining cap is on a goal, follow the parent links back to the start: that is the plan.</li>
+<li>Otherwise list every legal joint step and create the child states.</li>
+<li>Discard children that repeat a known state at no lower cost or are provably deadlocked; queue the rest and return to step 2.</li>
+</ol>
+<p>A plan found by a simpler search (Section 5) gives a first upper bound, so states that cannot beat it are never queued. If the search exceeds 25 s, the best plan found so far is used and marked as not proven shortest; in all our tests the search finished well within this limit.</p>
+
+<h2>3. Heuristic</h2>
+<p>The heuristic never overestimates the remaining cost, so the first complete plan A* removes from the queue is optimal. It uses three facts:</p>
+<ul>
+<li><strong>Pushes needed.</strong> A reverse breadth-first search from each goal gives the fewest pushes needed to bring a cap from any position to that goal, with the pushing car always on the map. Pairing caps with goals one-to-one gives two bounds, both computed exactly by dynamic programming over goal bitmasks: <i>P</i>, the smallest total number of pushes, and <i>B</i>, the smallest possible longest single-cap distance.</li>
+<li><strong>Getting ready.</strong> Before the first push, some car must stand behind a cap facing the push direction. <i>R</i> is the fewest steps any car needs for that: the Manhattan distance to the standing position, plus the turns if it is already there, or plus one if its current heading does not bring it closer.</li>
+<li><strong>Parallel pushing.</strong> After that, each step pushes at most one cap per car and moves each cap at most one intersection.</li>
+</ul>
+<p class="eq">steps ≥ <i>R</i> + max(⌈<i>P</i> / number of cars⌉, <i>B</i>),&nbsp;&nbsp;&nbsp; actions ≥ <i>P</i> + <i>R</i></p>
+<p>Both bounds hold for every plan, so the encoded heuristic is admissible and the plan returned has the fewest steps and, among those, the fewest actions.</p>
+
+<h2>4. State reduction and deadlock pruning</h2>
+<p>Each rule below discards only states that cannot lead to a better plan, so optimality is kept.</p>
+<ul>
+<li><strong>Car symmetry:</strong> states that differ only in car numbering are the same state.</li>
+<li><strong>Duplicate states:</strong> a state is expanded again only if it is reached at a lower cost.</li>
+<li><strong>Static dead squares:</strong> a cap where no push can bring it to any goal, for example on the bottom row (y = 4), because a car would have to stand below the map to push it up.</li>
+<li><strong>2 × 2 freeze:</strong> four caps forming a 2 × 2 block cannot move; if one of them is not on a goal, the state is a deadlock.</li>
+<li><strong>Freeze deadlock:</strong> a cap that can move neither horizontally nor vertically, because each axis is blocked by the map edge, by another frozen cap, or by dead squares on both sides. Example: two caps stacked vertically on the left or right edge. Cars are ignored here, because they can always drive away.</li>
+<li><strong>No matching:</strong> the caps cannot be paired with goals they can reach, for example two caps in column x = 3, which can only be pushed north into the single goal (3,0).</li>
+</ul>
+<p>Caps and cars are stored as integers (a 20-bit cap mask; position × 4 + heading per car), which makes the search about six times faster than with object keys.</p>
+
+<h2>5. Solvability check and Petoi plan</h2>
+<p><strong>Solvability.</strong> Any simultaneous step allowed by the collision rules can also be done one car after another, and turning never blocks anything. A layout is therefore solvable in the full model exactly when it is solvable in a simpler model in which cars move one at a time and turning is free. A separate A* search in that smaller model decides solvability quickly; its plan, converted into steps, is the first upper bound for the main search.</p>
+<p><strong>Petoi only at the start and at the end.</strong> If the cars cannot finish, the Petoi lifts caps off the field before the cars start, the cars put the remaining caps on goals, and at the end the Petoi puts the lifted caps on the goals that are still empty. A car may not end on such a goal. The planner chooses:</p>
+<ol>
+<li>the fewest caps to lift, trying 0, 1, 2, … caps, caps that the quick checks prove dead first;</li>
+<li>among those, the lift whose car plan has the fewest steps, then the fewest actions.</li>
+</ol>
+<p>Lifting a cap at the start is never worse than lifting it later: a lifted cap is only an obstacle, because it never fills a goal, and a push that would have moved it becomes a plain forward move. So a deadlock that would appear in the middle of the run is handled by lifting the cap before the start. The Pocketbots never wait for the Petoi during the run, which matters because they cannot communicate with the camera system or the Petoi.</p>
+<div class="box"><strong>Note:</strong> the Petoi steps are our team’s preliminary proposal. How the Petoi actually lifts and places caps depends on the German team’s planning, and this part can be adjusted to fit their design.</div>
+<table>
+<tr><th>Layout (simulator scene)</th><th>Petoi</th><th>Car plan</th><th>Planning time</th></tr>
+<tr><td>Default example “可解範例”</td><td>not needed</td><td>24 steps, 42 actions</td><td>1.4 s</td></tr>
+<tr><td>Caps and a car start on goals “瓶蓋與車從終點出發”</td><td>not needed</td><td>17 steps, 27 actions</td><td>0.02 s</td></tr>
+<tr><td>Two caps stacked on the right edge “邊線兩個瓶蓋卡住”</td><td>lift (3,2); place on (0,0)</td><td>19 steps</td><td>1.9 s</td></tr>
+<tr><td>Cap on the bottom row “瓶蓋在底排死區”</td><td>lift (3,4); place on (0,0)</td><td>18 steps</td><td>0.8 s</td></tr>
+<tr><td>2 × 2 block “瓶蓋 2×2 互鎖”</td><td>lift (0,3), (1,3)</td><td>20 steps</td><td>3.7 s</td></tr>
+<tr><td>Four caps on the bottom row “底排四個瓶蓋”</td><td>lift 4 caps</td><td>11 steps</td><td>0.01 s</td></tr>
+</table>
+
+<h2>6. Pocketbot program string</h2>
+<p>The plan is written as one string, one 3-digit token per step, separated by commas: the first digit is the Petoi (1 = no intervention, 2 = intervention), the second is car 1 and the third is car 2 (0 stay, 1 forward, 2 turn clockwise, 3 turn counter-clockwise). During a Petoi step both cars stay, so that token is always <code>200</code>. For example, <code>111,132,200,110</code> means: both cars forward; car 1 turns counter-clockwise while car 2 turns clockwise; the Petoi acts; car 1 forward while car 2 stays. With one car, the third digit is always 0.</p>
+<p>The default example gives</p>
+<p><code>112,101,101,113,101,101,121,123,111,111,133,113,131,111,112,121,121,112,110,110,121,122,111,111</code></p>
+<p>and a layout that needs the Petoi starts and ends with <code>200</code>, for example <code>200,112,111,…,111,200</code>. The string contains only relative actions, so the simulator also lists the start pose of each car (for example “car 1 at (0,3) facing north”); the cars must be placed exactly so. The opening <code>200</code> tokens can be handled by starting the cars only after the Petoi has finished; the closing ones come after the cars have finished.</p>
+<p><strong>Running the robots.</strong> In the planned setup the laptop (global vision system) sends commands over a serial link to a third Pocketbot, which relays them by IR to the two cars on the field. The laptop can send one token at a time and send the next only after the camera shows that both cars have finished the step. The planner also returns the expected layout after every step, so the camera poses can be compared with it; if a car drifts, the remaining steps can be planned again from the layout the camera sees.</p>
+<p><strong>Python version.</strong> For this, the planner is also available in Python (<code>python/pocketbot_planner.py</code>, standard library only). It is a line-by-line port of the simulator’s planner with the same tie-breaking, so it returns exactly the same program string. It can be run from the command line, for example <code>python pocketbot_planner.py --caps 6,8,9,10,14,15 --robots 12:N,17:N</code>, or called from Python as <code>plan(caps, robots)</code>, which returns the tokens and the layout after every step. A <code>--check</code> option replays a program string and reports the first illegal step.</p>
+
+<h2>7. Why this method</h2>
+<ul>
+<li><strong>Shortest plan:</strong> with an admissible heuristic, A* returns the plan with the fewest steps and, among those, the fewest actions. Greedy best-first search, used in the course example <code>Pocketbot-Sokoban-master</code>, ranks states only by distance to the goals and gives no such guarantee.</li>
+<li><strong>The cars must be planned together:</strong> there are only 20 intersections, and cars and caps often block each other. Planning each car separately, or one after another by priority, can miss plans in which a car first steps aside, and cannot plan two cars pushing at the same time.</li>
+<li><strong>Fast enough:</strong> the default example expands 246,051 states in about 1.4 s; 50 random layouts all finished in under 4 s.</li>
+<li><strong>Unsolvable layouts are proven:</strong> the solvability search is complete, so the Petoi is called only when the cars truly cannot finish, and with the fewest lifts.</li>
+</ul>
+
+<h2>8. Verification</h2>
+<ul>
+<li><strong>Independent reference:</strong> a separate exhaustive search of the simultaneous model, written without any planner code, gives the exact fewest steps and actions. On 73 solvable layouts (1–3 caps, 1–2 cars, random goals) A* gives the same steps and actions. On 148 unsolvable layouts the solvability check also says unsolvable. A* also equals the reference on six-cap states near the end of the default plan.</li>
+<li><strong>Petoi choice:</strong> on layouts that need the Petoi, the number of lifted caps and the car plan equal the best found by trying every possible set of lifted caps with the reference search.</li>
+<li><strong>Program string:</strong> for every scenario, replaying the string from the start reproduces every planned state and fills every goal; <code>200</code> appears only at the start and at the end.</li>
+<li><strong>Random layouts:</strong> 25 solvable and 25 arbitrary random layouts were all solved and proven optimal (median 0.8 s and 0.09 s, maximum 3.9 s).</li>
+<li><strong>Automated checks:</strong> all 357 planner checks and 33 interface checks pass.</li>
+<li><strong>Python version:</strong> on the six simulator scenes and 45 random layouts, the Python planner returns the same layouts, program strings, lifted caps and optimality as the simulator (51 of 51), and every string replays to a finished layout. It runs about 5–6 times slower: median about 2 s, default example about 8 s, slowest layout about 22 s.</li>
+</ul>
+
+<figure>
+<img src="simulator.png" alt="Simulator showing the 4 by 5 grid, two cars with heading arrows, caps, goals and the program string">
+<figcaption>Figure 1. The simulator with the default example: dashed circles are goals, orange discs are caps, numbered squares are cars with heading arrows, shaded lines and arcs show the next step, and the current token of the program string is outlined.</figcaption>
+</figure>
+
+<h2>9. Scope and limitations</h2>
+<p>All results come from a discrete simulation. “Shortest” means shortest under the cost defined in Section 1, not fastest on the real robots.</p>
+<ul>
+<li><strong>Task setting:</strong> the Assignment 3 description does not fix the number of Pocketbots, caps or goals. Two cars follow our joint procedure; six caps and six goals are our own setting, and the demonstration can use other numbers.</li>
+<li><strong>Step timing:</strong> a forward move and a turn both count as one step, but take different times on the robots. The two cars must line up at the end of every step; otherwise timing errors add up. With the IR beacon, the laptop can send one token at a time and wait for the camera to confirm that both cars have finished.</li>
+<li><strong>Collision rules:</strong> the rules are conservative (no following into a node another car is leaving). This keeps the cars safe but can make plans slightly longer.</li>
+<li><strong>Push displacement and car size:</strong> the model assumes a push moves the cap exactly one intersection; contact, turning and spacing of the 6 × 6 cm cars have not been measured.</li>
+<li><strong>Petoi:</strong> the Petoi steps are a preliminary proposal and will be adjusted to the German team’s planning.</li>
+<li><strong>Robot connection:</strong> the program string has not yet been run on the Pocketbots. The serial and IR commands sent through the beacon are being designed by the team and are not part of the planner; the Petoi steps appear only in the simulation.</li>
+</ul>
+</body>
+</html>

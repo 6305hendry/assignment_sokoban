@@ -1,0 +1,329 @@
+<div id="pocket-push-sim">
+  <style>
+    #pocket-push-sim { display: grid; gap: calc(var(--font-size-base) * .8); }
+    #pocket-push-sim .sim-top { padding-right: 95px; }
+    #pocket-push-sim .sim-canvas { width: 100%; height: 440px; display: block; }
+    #pocket-push-sim .sim-legend { display: flex; flex-wrap: wrap; gap: calc(var(--font-size-base) * 1); align-items: center; }
+    #pocket-push-sim .sim-swatch { display: inline-block; width: 12px; height: 12px; vertical-align: middle; margin-right: 5px; }
+    #pocket-push-sim .sim-detail { min-height: 2.7em; }
+    #pocket-push-sim pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+    #pocket-push-sim .sim-status { color: var(--foreground); }
+    #pocket-push-sim [hidden] { display: none !important; }
+    #pocket-push-sim .sim-editing { cursor: pointer; }
+    #pocket-push-sim .sim-editor { display: grid; gap: calc(var(--font-size-base) * .5); }
+    #pocket-push-sim .sim-tools { display: flex; flex-wrap: wrap; gap: calc(var(--font-size-base) * .9); align-items: center; border: 0; padding: 0; margin: 0; }
+    #pocket-push-sim .sim-tools label { display: inline-flex; gap: 4px; align-items: center; }
+    #pocket-push-sim .sim-program { display: grid; gap: calc(var(--font-size-base) * .4); }
+    #pocket-push-sim .sim-seq { font-family: ui-monospace, Consolas, monospace; overflow-wrap: anywhere; line-height: 1.7; }
+    #pocket-push-sim .sim-seq span { padding: 1px 2px; border-radius: 3px; }
+    #pocket-push-sim .sim-seq .now { outline: 2px solid var(--viz-series-1, currentColor); font-weight: 700; }
+    #pocket-push-sim .sim-seq .past { opacity: .55; }
+    #pocket-push-sim .sim-seq .petoi { color: var(--destructive, #c00); }
+    @media(max-width:420px) { #pocket-push-sim .sim-canvas { height: 390px; } }
+    @media(prefers-reduced-motion:reduce) { #pocket-push-sim * { scroll-behavior: auto; } }
+  </style>
+  <div class="sim-top"><h3>瓶蓋推動模擬</h3><div id="pp-summary" class="text-small text-muted">2 台車 · 6 個瓶蓋 · 同時移動 · 最少拍數 · 循線／只推不拉</div></div>
+  <div id="pp-goals" class="text-small">終點：(0,0)、(1,0)、(2,0)、(3,0)、(0,1)、(1,1)</div>
+  <div class="text-small">初始規則：瓶蓋和車可以在終點上；瓶蓋數量等於終點數量。Petoi 只在開始前拿走瓶蓋、結束後放到空終點。</div>
+  <div class="viz-controls">
+    <label class="form-label">測試局面
+      <select id="pp-scene" class="form-select">
+        <option value="demo">可解範例</option>
+        <option value="random">隨機可解局面</option>
+        <option value="arbitrary">任意隨機局面（可能需要 Petoi）</option>
+        <option value="ongoal">瓶蓋與車從終點出發</option>
+        <option value="edge">邊線兩個瓶蓋卡住（Petoi 拿走 1 個）</option>
+        <option value="bottom">瓶蓋在底排死區（Petoi 拿走 1 個）</option>
+        <option value="frozen">瓶蓋 2×2 互鎖（Petoi 拿走 2 個）</option>
+        <option value="corner">底排四個瓶蓋（Petoi 拿走 4 個）</option>
+        <option value="custom">自訂局面（點選擺放）</option>
+      </select>
+    </label>
+    <button type="button" id="pp-plan" class="btn btn-primary">規劃</button>
+    <button type="button" id="pp-new" class="btn" hidden>換一組</button>
+  </div>
+  <div id="pp-editor" class="sim-editor" hidden>
+    <fieldset class="sim-tools">
+      <legend class="text-small">點選交叉點擺放；同一點再點一次可移除。用「車」再點同一台車可順時針轉向。</legend>
+      <label><input type="radio" name="pp-tool" value="goal" checked>終點</label>
+      <label><input type="radio" name="pp-tool" value="cap">瓶蓋</label>
+      <label><input type="radio" name="pp-tool" value="robot">車</label>
+      <label><input type="radio" name="pp-tool" value="erase">清除</label>
+      <button type="button" id="pp-clear" class="btn">全部清空</button>
+      <button type="button" id="pp-load" class="btn">載入固定範例</button>
+    </fieldset>
+    <div id="pp-count" class="text-small tabular-nums"></div>
+  </div>
+  <div id="pp-status" class="sim-status" role="status" aria-live="polite">正在規劃…</div>
+  <canvas id="pp-canvas" class="sim-canvas" role="img" aria-label="四欄五列循線節點；方形為車、箭頭為車頭方向、圓形為瓶蓋、虛線圓圈為終點；自訂局面時可點選或用方向鍵與 Enter 擺放">推瓶蓋模擬：兩台車在四欄五列交叉點上同時移動、轉向與推動。</canvas>
+  <div class="sim-legend text-small">
+    <span><span class="sim-swatch" style="background:var(--viz-series-1)"></span>■ 車 1／2（箭頭＝車頭）</span>
+    <span><span class="sim-swatch" style="background:var(--viz-series-2);border-radius:50%"></span>● 瓶蓋</span>
+    <span>◌ 終點</span><span>✓ 瓶蓋已到終點</span><span style="color:var(--destructive)">- - Petoi 拿走／放回</span>
+  </div>
+  <div class="viz-controls">
+    <button type="button" id="pp-play" class="btn btn-primary" disabled>播放</button>
+    <button type="button" id="pp-prev" class="btn" disabled>上一步</button>
+    <button type="button" id="pp-next" class="btn" disabled>下一步</button>
+    <span id="pp-step" class="tabular-nums">0 / 0 拍</span>
+  </div>
+  <div id="pp-detail" class="sim-detail" role="status" aria-live="polite"></div>
+  <div id="pp-meta" class="text-small text-muted"></div>
+  <div id="pp-program" class="sim-program" hidden>
+    <div class="viz-controls"><strong>Pocketbot 指令字串</strong><button type="button" id="pp-copy" class="btn">複製</button><span id="pp-copied" class="text-small text-muted"></span></div>
+    <div id="pp-poses" class="text-small"></div>
+    <div id="pp-seq" class="sim-seq"></div>
+    <div class="text-small text-muted">每拍 3 位數：第 1 位 Petoi（1 不介入、2 介入，此時車都停）；第 2、3 位為車 1、車 2（0 停、1 前進、2 順時針轉 90°、3 逆時針轉 90°）。</div>
+  </div>
+  <details id="pp-handoff" hidden><summary>Petoi 指令內容（模擬）</summary><pre id="pp-json"></pre></details>
+  <div class="text-small text-muted">1 拍＝每台車同時做一個動作；前進時若前方有瓶蓋就推一格。目標：總拍數最少，其次動作數最少。車不能進入同一拍開始時有車的格子（不跟車、不對穿）。</div>
+  <div class="text-small text-muted">6×6 cm 車身的接觸、轉彎及實際間距尚待實測；Petoi 的實際做法依德方規劃調整。</div>
+</div>
+<script>
+/*__PLANNER__*/
+</script>
+<script>
+(() => {
+  'use strict';
+  const root=document.getElementById('pocket-push-sim'), P=globalThis.PocketPlanner;
+  const $=id=>root.querySelector('#pp-'+id), canvas=$('canvas'),ctx=canvas.getContext('2d');
+  const HEADING=['北','東','南','西'];
+  let scene='demo',seed=12,data,steps=[],states=[],index=0,result=null,timer=null,epoch=0,animation=null,busy=false;
+  // Custom layout editor: goals, caps, and cars with headings.
+  let editor={goals:[],caps:[],robots:[]},tool='goal',cursor=0,editing=false,editNote='';
+  let colors={},size={w:500,h:440},points=[];
+  const colorProbe=document.createElement('span');colorProbe.hidden=true;root.appendChild(colorProbe);
+  function color(name,fallback='--foreground') { colorProbe.style.color=`var(${name}, var(${fallback}, CanvasText))`;return getComputedStyle(colorProbe).color; }
+  function palette(){colors={fg:color('--foreground'),muted:color('--muted-foreground'),grid:color('--border'),surface:color('--background'),car:color('--viz-series-1','--blue'),cap:color('--viz-series-2','--orange'),alert:color('--destructive','--red'),goal:color('--viz-series-3','--green')};}
+  function geometry(){
+    const rect=canvas.getBoundingClientRect(),dpr=window.devicePixelRatio||1;
+    size={w:Math.max(250,rect.width),h:rect.height};canvas.width=Math.round(size.w*dpr);canvas.height=Math.round(size.h*dpr);ctx.setTransform(dpr,0,0,dpr,0,0);
+    const step=Math.min((size.w-72)/3,(size.h-88)/4),left=(size.w-step*3)/2,top=(size.h-step*4)/2+12;
+    points=Array.from({length:20},(_,n)=>({x:left+(n%4)*step,y:top+Math.floor(n/4)*step}));
+  }
+  const pos=n=>`(${P.xy(n)})`;
+  function roundedRect(x,y,w,h,r){ctx.beginPath();ctx.roundRect(x,y,w,h,r);}
+  function carStepText(i,s){
+    const st=steps[i];if(!st||st.type!=='cars')return '';
+    const from=states[i],to=states[i+1];
+    return st.ops.map((op,k)=>{
+      const a=from.robots[k],b=to.robots[k],name=`車 ${k+1}`;
+      if(op===0)return `${name} 停`;
+      if(op===2||op===3)return `${name} ${op===2?'順時針':'逆時針'}轉向（朝${HEADING[b.d]}）`;
+      const pushed=from.caps.includes(b.n)?`，把瓶蓋從 ${pos(b.n)} 推到 ${pos(P.neighbor(b.n,b.d))}`:'';
+      return `${name} 前進 ${pos(a.n)} → ${pos(b.n)}${pushed}`;
+    }).join('；');
+  }
+  function draw(){
+    palette();ctx.clearRect(0,0,size.w,size.h);if(!data)return;
+    const state=states[index]||data.initial,step=points[1].x-points[0].x;
+    ctx.lineWidth=1.5;ctx.strokeStyle=colors.grid;
+    for(let n=0;n<20;n++)for(const d of [1,2]){const to=P.neighbor(n,d);if(to>=0){ctx.beginPath();ctx.moveTo(points[n].x,points[n].y);ctx.lineTo(points[to].x,points[to].y);ctx.stroke();}}
+    ctx.font=getComputedStyle(root).font;ctx.textAlign='center';ctx.textBaseline='middle';
+    for(let x=0;x<4;x++){ctx.fillStyle=colors.muted;ctx.fillText('x='+x,points[x].x,points[x].y-32);}
+    for(let y=0;y<5;y++){ctx.fillStyle=colors.muted;ctx.fillText(String(y),points[y*4].x-34,points[y*4].y);}
+    for(const p of points){ctx.fillStyle=colors.grid;ctx.beginPath();ctx.arc(p.x,p.y,3,0,Math.PI*2);ctx.fill();}
+    for(const n of data.goals){const p=points[n];ctx.strokeStyle=colors.goal;ctx.lineWidth=1.8;ctx.setLineDash([4,4]);ctx.beginPath();ctx.arc(p.x,p.y,Math.min(21,step*.24),0,Math.PI*2);ctx.stroke();ctx.setLineDash([]);}
+    if(editing){const p=points[cursor];ctx.strokeStyle=colors.fg;ctx.lineWidth=1.5;ctx.globalAlpha=document.activeElement===canvas?.9:.35;ctx.strokeRect(p.x-step*.3,p.y-step*.3,step*.6,step*.6);ctx.globalAlpha=1;}
+    const st=steps[index],next=states[index+1];
+    // Preview of the next step.
+    if(st?.type==='petoi'){const p=points[st.cap];ctx.strokeStyle=colors.alert;ctx.globalAlpha=.85;ctx.lineWidth=3;ctx.setLineDash([7,5]);ctx.beginPath();ctx.arc(p.x,p.y,Math.min(19,step*.22),0,Math.PI*2);ctx.stroke();ctx.setLineDash([]);ctx.globalAlpha=1;}
+    else if(st?.type==='cars'){
+      ctx.strokeStyle=colors.car;ctx.globalAlpha=.45;ctx.lineWidth=5;
+      st.ops.forEach((op,k)=>{const a=state.robots[k],b=next.robots[k];
+        if(op===1){ctx.beginPath();ctx.moveTo(points[a.n].x,points[a.n].y);ctx.lineTo(points[b.n].x,points[b.n].y);if(state.caps.includes(b.n)){const c=P.neighbor(b.n,b.d);ctx.lineTo(points[c].x,points[c].y);}ctx.stroke();}
+        else if(op){const p=points[a.n],r=Math.min(26,step*.32),base=(a.d*90-90)*Math.PI/180,sweep=(op===2?1:-1)*Math.PI/2;ctx.beginPath();ctx.arc(p.x,p.y,r,base,base+sweep,op===3);ctx.stroke();}
+      });ctx.globalAlpha=1;
+    }
+    let fraction=0;
+    if(animation){fraction=Math.min(1,(performance.now()-animation.start)/animation.duration);fraction=fraction*fraction*(3-2*fraction);}
+    const moving=animation?steps[animation.index]:null,after=animation?states[animation.index+1]:null;
+    // Caps: pushed caps slide; a lifted cap fades out; a placed cap fades in.
+    const capRadius=Math.min(13,step*.16);
+    const drawCap=(p,n,alpha=1)=>{ctx.fillStyle=colors.cap;ctx.globalAlpha=.9*alpha;ctx.beginPath();ctx.arc(p.x,p.y,capRadius,0,Math.PI*2);ctx.fill();ctx.globalAlpha=alpha;if(data.goals.includes(n)){ctx.fillStyle=colors.surface;ctx.fillText('✓',p.x,p.y);}ctx.globalAlpha=1;};
+    const flagged=new Set(result?.lift?.length&&index<result.lift.length?result.lift.slice(index):[]);
+    state.caps.forEach(n=>{
+      let p=points[n],alpha=1;
+      if(moving?.type==='cars'){const k=moving.ops.findIndex((op,i)=>op===1&&after.robots[i].n===n);if(k>=0){const end=points[P.neighbor(n,after.robots[k].d)];p={x:p.x+(end.x-p.x)*fraction,y:p.y+(end.y-p.y)*fraction};}}
+      if(moving?.type==='petoi'&&moving.phase==='lift'&&moving.cap===n)alpha=1-fraction;
+      if(flagged.has(n)){ctx.fillStyle=colors.alert;ctx.globalAlpha=.9*alpha;ctx.beginPath();ctx.arc(p.x,p.y,capRadius,0,Math.PI*2);ctx.fill();ctx.globalAlpha=1;}
+      else drawCap(p,n,alpha);
+    });
+    if(moving?.type==='petoi'&&moving.phase==='place')drawCap(points[moving.cap],moving.cap,fraction);
+    state.robots.forEach((r,i)=>{
+      let p=points[r.n],angle=r.d*90;
+      if(moving?.type==='cars'){const op=moving.ops[i],b=after.robots[i];
+        if(op===1){const end=points[b.n];p={x:p.x+(end.x-p.x)*fraction,y:p.y+(end.y-p.y)*fraction};}
+        else if(op===2||op===3)angle+=(op===2?90:-90)*fraction;}
+      const width=Math.min(34,step*.43);ctx.fillStyle=colors.car;ctx.globalAlpha=.14;roundedRect(p.x-width/2,p.y-width/2,width,width,5);ctx.fill();ctx.globalAlpha=1;ctx.strokeStyle=colors.car;ctx.lineWidth=2;ctx.stroke();ctx.fillStyle=colors.fg;ctx.fillText(String(i+1),p.x,p.y);
+      const rad=angle*Math.PI/180,dx=Math.sin(rad),dy=-Math.cos(rad),px=p.x+dx*width*.62,py=p.y+dy*width*.62;
+      ctx.fillStyle=colors.car;ctx.beginPath();ctx.moveTo(px+dx*5,py+dy*5);ctx.lineTo(px-dx*2-dy*5,py-dy*2+dx*5);ctx.lineTo(px-dx*2+dy*5,py-dy*2-dx*5);ctx.closePath();ctx.fill();
+    });
+    if(animation){if(fraction<1)requestAnimationFrame(draw);else{animation=null;index++;render();save();if(timer)timer=setTimeout(advance,360);}}
+  }
+  function save(){if(window.openai?.setWidgetState)window.openai.setWidgetState({modelContent:{scenario:scene,seed,step:index,status:result?.status,sequence:result?.sequence||null,goals:data?.goals.map(P.xy)},privateContent:{version:5,scene,seed,index,custom:editor}}).catch(()=>{});}
+  function stop(){if(timer)clearTimeout(timer);timer=null;$('play').textContent='播放';}
+  function renderProgram(){
+    if(!result||result.status!=='solved'){$('program').hidden=true;return;}
+    $('program').hidden=false;
+    $('poses').textContent='起始擺放：'+data.initial.robots.map((r,i)=>`車 ${i+1} 在 ${pos(r.n)} 朝${HEADING[r.d]}`).join('；')+'。';
+    const tokens=result.sequence.split(','),box=$('seq');
+    if(box.childElementCount!==tokens.length){box.textContent='';tokens.forEach((t,i)=>{const span=document.createElement('span');span.textContent=t;if(t[0]==='2')span.classList.add('petoi');box.appendChild(span);if(i<tokens.length-1)box.appendChild(document.createTextNode(','));});}
+    [...box.querySelectorAll('span')].forEach((span,i)=>{span.classList.toggle('now',i===index);span.classList.toggle('past',i<index);});
+  }
+  function render(){
+    const total=steps.length,s=states[index]||data.initial,done=!editing&&P.solved(s,data.goals);
+    $('summary').textContent=`${data.initial.robots.length} 台車 · ${data.initial.caps.length} 個瓶蓋 · ${data.goals.length} 個終點 · 同時移動 · 最少拍數 · 循線／只推不拉`;
+    $('goals').textContent='終點：'+([...data.goals].sort((a,b)=>a-b).map(pos).join('、')||'尚未設定');
+    $('step').textContent=`${index} / ${total} 拍`;
+    $('prev').disabled=index===0||!!animation||busy;$('next').disabled=index>=total||!!animation||busy;$('play').disabled=!total||!!animation||busy;
+    $('play').textContent=timer?'暫停':total>0&&index===total?'重新播放':'播放';
+    if(editing){renderEditor();draw();return;}
+    if(busy){draw();return;}
+    const st=steps[index],lifts=result?.lift?.length||0;
+    if(result?.status==='failed'){$('status').textContent='規劃失敗';$('detail').textContent=result.reason;}
+    else if(done){$('status').textContent='完成：所有終點各有一個瓶蓋';$('detail').textContent='車輛停止，等待下一次任務。';}
+    else if(st?.type==='petoi'&&st.phase==='lift'){
+      $('status').textContent=`Petoi 開始前拿走瓶蓋 · 第 ${index+1} / ${lifts} 個（模擬）`;
+      $('detail').textContent=`下一步（指令 200）：Petoi 吸起 ${pos(st.cap)} 的瓶蓋並帶出場外，車都停止。原因：${result.proof?.reason||'車輛無法把所有瓶蓋推進終點'}。`;
+    }
+    else if(st?.type==='petoi'){
+      const k=index-(total-lifts)+1;
+      $('status').textContent=`Petoi 結束後放回瓶蓋 · 第 ${k} / ${lifts} 個（模擬）`;
+      $('detail').textContent=`下一步（指令 200）：Petoi 把瓶蓋放到空的終點 ${pos(st.cap)}，車都停止。`;
+    }
+    else if(result?.status==='solved'){
+      const carIndex=index-lifts;
+      $('status').textContent=`${result.optimal?'可執行最短計畫':'可執行計畫（未證明最短）'} · 第 ${carIndex+1} / ${result.carSteps} 拍 · 已到終點 ${P.goalCount(s,data.goals)} / ${data.goals.length}`;
+      $('detail').textContent=st?`下一步（指令 ${result.sequence.split(',')[index]}）：${carStepText(index)}。`:'';
+    }
+    const notice=result?.status==='solved'&&lifts?{type:'PETOI_PLAN',simulation:true,
+      lift_at_start:result.lift.map((n,i)=>({order:i+1,position:P.xy(n)})),
+      place_at_end:result.placed.map((n,i)=>({order:i+1,goal:P.xy(n)})),
+      reason:result.proof?.code||'CARS_CANNOT_FINISH',message:result.proof?.reason||'車輛無法把所有瓶蓋推進終點',
+      robots_wait:'All Pocketbots stay (200) while the Petoi acts',sequence:result.sequence}:null;
+    $('handoff').hidden=!notice;$('json').textContent=notice?JSON.stringify(notice,null,2):'';
+    $('meta').textContent=result?.status==='solved'?`A* · 搜尋 ${result.expanded.toLocaleString()} 個局面 · ${(result.ms/1000).toFixed(2)} 秒 · 車輛 ${result.carSteps} 拍、${result.actions} 個動作${lifts?` · Petoi 開頭拿走 ${lifts} 個、結尾放回 ${lifts} 個`:' · 不需 Petoi'} · ${result.optimal?'已證明最少拍數':'時限內未證明最短'}`:'';
+    renderProgram();
+    draw();
+  }
+  function editorFrom(d){editor={goals:[...d.goals],caps:[...d.initial.caps],robots:d.initial.robots.map(r=>({n:r.n,d:r.d}))};}
+  function editorData(){return {initial:{caps:[...editor.caps].sort((a,b)=>a-b),robots:editor.robots.map(r=>({n:r.n,d:r.d}))},goals:[...editor.goals].sort((a,b)=>a-b),custom:true};}
+  function editorProblems(){
+    const g=editor.goals.length,c=editor.caps.length,r=editor.robots.length,problems=[];
+    if(!g)problems.push('至少放 1 個終點');
+    if(c!==g)problems.push(`瓶蓋 ${c} 個，需等於終點 ${g} 個`);
+    if(!r)problems.push('至少放 1 台車');
+    return problems;
+  }
+  function renderEditor(){
+    const problems=editorProblems();
+    $('count').textContent=`終點 ${editor.goals.length} / 最多 ${P.MAX_GOALS} · 瓶蓋 ${editor.caps.length} · 車 ${editor.robots.length} / 最多 ${P.MAX_ROBOTS}`+(editor.robots.length?` · ${editor.robots.map((r,i)=>`車 ${i+1} 朝${HEADING[r.d]}`).join('、')}`:'');
+    $('status').textContent=problems.length?'自訂局面：'+problems.join('；'):'自訂局面已就緒，按「規劃」開始搜尋最短計畫';
+    $('detail').textContent=editNote||`游標 ${pos(cursor)}：也可在圖上用方向鍵移動、Enter 擺放。`;
+    $('meta').textContent='';$('handoff').hidden=true;$('program').hidden=true;$('step').textContent='0 / 0 拍';
+    $('plan').disabled=!!problems.length;$('play').disabled=$('prev').disabled=$('next').disabled=true;
+  }
+  function enterEdit(){
+    stop();animation=null;epoch++;busy=false;steps=[];index=0;result=null;editing=true;
+    data=editorData();states=[P.clone(data.initial)];if(!points.length)geometry();render();
+  }
+  function editNode(n){
+    if(scene!=='custom')return;
+    const isGoal=editor.goals.includes(n),isCap=editor.caps.includes(n),car=editor.robots.find(r=>r.n===n);
+    const remove=k=>{editor[k]=editor[k].filter(v=>(v.n??v)!==n);};
+    let note='';
+    if(tool==='erase'){remove('goals');remove('caps');remove('robots');}
+    else if(tool==='goal'){
+      if(isGoal)remove('goals');
+      else if(editor.goals.length>=P.MAX_GOALS)note=`終點最多 ${P.MAX_GOALS} 個。`;
+      else editor.goals.push(n);
+    }else if(tool==='cap'){
+      if(isCap)remove('caps');
+      else if(car)note='這個交叉點已有車。';
+      else if(editor.caps.length>=P.MAX_GOALS)note=`瓶蓋最多 ${P.MAX_GOALS} 個。`;
+      else editor.caps.push(n);
+    }else{
+      if(car){car.d=(car.d+1)%4;note=`車 ${editor.robots.indexOf(car)+1} 改為朝${HEADING[car.d]}。`;}
+      else if(isCap)note='這個交叉點已有瓶蓋。';
+      else if(editor.robots.length>=P.MAX_ROBOTS)note=`最多 ${P.MAX_ROBOTS} 台車；用「清除」移除後再放。`;
+      else editor.robots.push({n,d:0});
+    }
+    cursor=n;editNote=note;enterEdit();save();
+  }
+  function setScene(next){
+    scene=next;$('scene').value=scene;$('new').hidden=!['random','arbitrary'].includes(scene);
+    $('editor').hidden=scene!=='custom';canvas.classList.toggle('sim-editing',scene==='custom');canvas.tabIndex=scene==='custom'?0:-1;
+  }
+  function advance(){if(animation)return;if(index>=steps.length){stop();render();return;}
+    animation={start:performance.now(),duration:matchMedia('(prefers-reduced-motion: reduce)').matches?1:430,index};render();
+  }
+  async function run(restoreIndex=0){
+    stop();animation=null;const token=++epoch;steps=[];index=0;result=null;busy=true;
+    $('program').hidden=true;$('handoff').hidden=true;$('meta').textContent='';$('detail').textContent='';
+    if(scene==='custom'){const problems=editorProblems();if(problems.length){enterEdit();return;}data=editorData();editing=false;}
+    else{editing=false;$('status').textContent='正在產生局面…';data=await P.scenario(scene,seed);if(token!==epoch)return;}
+    states=[P.clone(data.initial)];$('status').textContent='正在檢查可解性與 Petoi 需求…';$('plan').disabled=true;
+    geometry();render();await new Promise(r=>setTimeout(r,30));
+    try{
+      const answer=await P.plan(data.initial,data.goals,{cancel:()=>token!==epoch,progress:p=>{
+        if(token!==epoch)return;
+        $('status').textContent=p.phase==='feasible'?(p.lift.length?`檢查 Petoi 拿走 ${p.lift.map(pos).join('、')} 後車輛能否完成…`:'檢查車輛能否獨力完成…'):`搜尋最短同時移動計畫…已搜尋 ${p.expanded.toLocaleString()} 個局面`;}});
+      if(token!==epoch||answer.status==='cancelled')return;
+      result=answer;busy=false;
+      if(answer.status==='solved'){steps=answer.steps;states=answer.states;index=Math.min(restoreIndex,steps.length);}
+      render();
+    }catch(error){busy=false;$('status').textContent='規劃失敗';$('detail').textContent=error.message;}
+    finally{if(token===epoch){busy=false;$('plan').disabled=false;render();}}
+  }
+  $('scene').addEventListener('change',()=>{
+    const next=$('scene').value;
+    if(next==='custom'&&!editor.goals.length&&!editor.caps.length&&!editor.robots.length&&data)editorFrom(data);
+    setScene(next);editNote='';
+    if(next==='custom'){enterEdit();save();}else run().then(save);
+  });
+  root.querySelectorAll('input[name="pp-tool"]').forEach(input=>input.addEventListener('change',()=>{tool=input.value;editNote='';if(editing)render();}));
+  $('clear').addEventListener('click',()=>{editor={goals:[],caps:[],robots:[]};editNote='';enterEdit();save();});
+  $('load').addEventListener('click',async()=>{editorFrom(await P.scenario('demo'));editNote='';enterEdit();save();});
+  canvas.addEventListener('click',event=>{
+    if(scene!=='custom')return;
+    const rect=canvas.getBoundingClientRect(),x=event.clientX-rect.left,y=event.clientY-rect.top,step=points[1].x-points[0].x;
+    let best=-1,bestD=Infinity;points.forEach((p,n)=>{const d=Math.hypot(p.x-x,p.y-y);if(d<bestD){bestD=d;best=n;}});
+    if(best>=0&&bestD<step*.45)editNode(best);
+  });
+  canvas.addEventListener('keydown',event=>{
+    if(scene!=='custom')return;
+    const dir={ArrowUp:0,ArrowRight:1,ArrowDown:2,ArrowLeft:3}[event.key];
+    if(dir!==undefined){event.preventDefault();const to=P.neighbor(cursor,dir);if(to>=0){cursor=to;if(editing)render();else draw();}}
+    else if(event.key==='Enter'||event.key===' '){event.preventDefault();editNode(cursor);}
+  });
+  canvas.addEventListener('focus',()=>draw());canvas.addEventListener('blur',()=>draw());
+  $('copy').addEventListener('click',async()=>{
+    if(!result?.sequence)return;
+    try{await navigator.clipboard.writeText(result.sequence);$('copied').textContent='已複製';}
+    catch(_){const r=document.createRange();r.selectNodeContents($('seq'));const sel=getSelection();sel.removeAllRanges();sel.addRange(r);$('copied').textContent='已選取，請按 Ctrl+C 複製';}
+  });
+  $('new').addEventListener('click',()=>{seed=(seed+1)>>>0;run().then(save);});
+  $('plan').addEventListener('click',()=>run(0).then(save));
+  $('prev').addEventListener('click',()=>{stop();index=Math.max(0,index-1);render();save();});
+  $('next').addEventListener('click',()=>{stop();advance();save();});
+  $('play').addEventListener('click',()=>{if(timer){stop();render();save();return;}if(index>=steps.length)index=0;timer=setTimeout(advance,20);render();save();});
+  new ResizeObserver(()=>{geometry();draw();}).observe(canvas);
+  new MutationObserver(()=>draw()).observe(document.documentElement,{attributes:true,attributeFilter:['class','style','data-theme']});
+  const SCENES=['demo','random','arbitrary','ongoal','edge','bottom','frozen','corner','custom'];
+  const nodeList=v=>Array.isArray(v)&&v.every(n=>Number.isInteger(n)&&n>=0&&n<P.N)?[...new Set(v)]:[];
+  const carList=v=>Array.isArray(v)?v.filter(r=>Number.isInteger(r?.n)&&r.n>=0&&r.n<P.N&&Number.isInteger(r.d)&&r.d>=0&&r.d<4).slice(0,P.MAX_ROBOTS).map(r=>({n:r.n,d:r.d})):[];
+  function restoreCustom(c){if(c)editor={goals:nodeList(c.goals),caps:nodeList(c.caps),robots:carList(c.robots)};}
+  const validSaved=saved=>saved?.version===5&&SCENES.includes(saved.scene);
+  const stored=window.openai?.widgetState?.privateContent;
+  if(validSaved(stored)){seed=Number.isInteger(stored.seed)?stored.seed:12;restoreCustom(stored.custom);setScene(stored.scene);}
+  window.addEventListener('openai:set_globals',event=>{
+    const saved=event.detail?.globals?.widgetState?.privateContent;if(!validSaved(saved))return;
+    const nextSeed=Number.isInteger(saved.seed)?saved.seed:12;
+    if(saved.scene===scene&&nextSeed===seed&&(scene!=='custom'||JSON.stringify(saved.custom)===JSON.stringify(editor)))return;
+    seed=nextSeed;restoreCustom(saved.custom);setScene(saved.scene);
+    if(scene==='custom')enterEdit();else run(saved.index||0);
+  });
+  if(scene==='custom')enterEdit();else run(validSaved(stored)?stored.index||0:0);
+})();
+</script>
