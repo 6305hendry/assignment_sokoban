@@ -79,7 +79,7 @@ c:/program files (x86)/atmel/studio/7.0/toolchain/avr8/avr8-gnu-toolchain/bin/..
 C:/Program Files (x86)/Atmel/Studio/7.0/Packs/atmel/ATmega_DFP/1.7.374/gcc/dev/atmega328p/avr5\libatmega328p.a(eerd_block.o)
                               src/programs/barcode.o (eeprom_read_block)
 C:/Program Files (x86)/Atmel/Studio/7.0/Packs/atmel/ATmega_DFP/1.7.374/gcc/dev/atmega328p/avr5\libatmega328p.a(eerd_byte.o)
-                              src/programs/visionclient.o (eeprom_read_byte)
+                              src/programs/sokoban1.o (eeprom_read_byte)
 C:/Program Files (x86)/Atmel/Studio/7.0/Packs/atmel/ATmega_DFP/1.7.374/gcc/dev/atmega328p/avr5\libatmega328p.a(eewr_block.o)
                               src/programs/barcode.o (eeprom_write_block)
 C:/Program Files (x86)/Atmel/Studio/7.0/Packs/atmel/ATmega_DFP/1.7.374/gcc/dev/atmega328p/avr5\libatmega328p.a(eewr_byte.o)
@@ -201,6 +201,14 @@ Discarded input sections
  .text          0x00000000        0x0 src/programs/barcode.o
  .data          0x00000000        0x0 src/programs/barcode.o
  .bss           0x00000000        0x0 src/programs/barcode.o
+ .text          0x00000000        0x0 src/programs/sokoban1.o
+ .data          0x00000000        0x0 src/programs/sokoban1.o
+ .bss           0x00000000        0x0 src/programs/sokoban1.o
+ .text.runCalibrationCycle.constprop.0
+                0x00000000       0xb4 src/programs/sokoban1.o
+ .text.runSokobanSolving
+                0x00000000      0x6d8 src/programs/sokoban1.o
+ .comment       0x00000000       0x31 src/programs/sokoban1.o
  .text          0x00000000        0x0 src/programs/cylon.o
  .data          0x00000000        0x0 src/programs/cylon.o
  .bss           0x00000000        0x0 src/programs/cylon.o
@@ -647,6 +655,7 @@ LOAD src/drivers/motor.o
 LOAD src/drivers/serial.o
 LOAD src/irmini/irmini.o
 LOAD src/programs/barcode.o
+LOAD src/programs/sokoban1.o
 LOAD src/programs/cylon.o
 LOAD src/programs/fence.o
 LOAD src/programs/gridnav.o

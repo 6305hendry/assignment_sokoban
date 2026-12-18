@@ -7,4 +7,4 @@
 
 #pragma once
 
-void runVisionClientProgram();
+void runSokobanSolving();
