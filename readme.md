@@ -1,4 +1,4 @@
-# Per 2026 12 18
+# Assignment 3: Petoi Pocketbot Sokoban, cdPer 2026 12 18
 
 Several works so far. Have not been integrated yet
 
@@ -8,7 +8,7 @@ Cylinder detection script
 ### ostfalia_sokoban_global_vision
 Global Vision System, supports real setup and simulation
 
-### pocketbotfiles
+### pocketbot files 
 Firmware for pocketbots. 
 Two scripts for application:
 1. irforwarding.c for transmitter
@@ -20,9 +20,11 @@ Input is puzzle component position, output is move sequence
 
 ### _executor.py
 Example file with pipeline logic. Not integrated yet
+
 Input:
 - Sequence from Pocketbot_Path_Planner
 - Puzzle state from Pocketbot_Path_Planner (not yet, new idea)
 - Camera Reading from Global Vision System
+
 Output:
 - Command signal to IR Forwarding Pocketbot
