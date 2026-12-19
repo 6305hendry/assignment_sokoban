@@ -1,0 +1,59 @@
+src/programs/linecalibration.d src/programs/linecalibration.o: \
+ ../src/programs/linecalibration.c \
+ C:\Users\Hendry\DOCUME~1\_MTCNT~1\INTELL~1\ASSIGN~3\_main\sokoban\POCKET~1\firmware\src/programs/linecalibration.h \
+ C:\Users\Hendry\DOCUME~1\_MTCNT~1\INTELL~1\ASSIGN~3\_main\sokoban\POCKET~1\firmware\src/drivers/led.h \
+ c:\program\ files\ (x86)\atmel\studio\7.0\toolchain\avr8\avr8-gnu-toolchain\lib\gcc\avr\5.4.0\include\stdint.h \
+ c:\program\ files\ (x86)\atmel\studio\7.0\toolchain\avr8\avr8-gnu-toolchain\avr\include\stdint.h \
+ C:\Users\Hendry\DOCUME~1\_MTCNT~1\INTELL~1\ASSIGN~3\_main\sokoban\POCKET~1\firmware\src/drivers/linesensor.h \
+ C:\Users\Hendry\DOCUME~1\_MTCNT~1\INTELL~1\ASSIGN~3\_main\sokoban\POCKET~1\firmware\src/drivers/button.h \
+ C:\Users\Hendry\DOCUME~1\_MTCNT~1\INTELL~1\ASSIGN~3\_main\sokoban\POCKET~1\firmware\src/util/store.h \
+ C:\Users\Hendry\DOCUME~1\_MTCNT~1\INTELL~1\ASSIGN~3\_main\sokoban\POCKET~1\firmware\src/util/util.h \
+ c:\program\ files\ (x86)\atmel\studio\7.0\toolchain\avr8\avr8-gnu-toolchain\avr\include\avr\eeprom.h \
+ c:\program\ files\ (x86)\atmel\studio\7.0\toolchain\avr8\avr8-gnu-toolchain\avr\include\avr\io.h \
+ c:\program\ files\ (x86)\atmel\studio\7.0\toolchain\avr8\avr8-gnu-toolchain\avr\include\avr\sfr_defs.h \
+ c:\program\ files\ (x86)\atmel\studio\7.0\toolchain\avr8\avr8-gnu-toolchain\avr\include\inttypes.h \
+ C:\Program\ Files\ (x86)\Atmel\Studio\7.0\Packs\atmel\ATmega_DFP\1.7.374\include/avr/iom328p.h \
+ c:\program\ files\ (x86)\atmel\studio\7.0\toolchain\avr8\avr8-gnu-toolchain\avr\include\avr\portpins.h \
+ c:\program\ files\ (x86)\atmel\studio\7.0\toolchain\avr8\avr8-gnu-toolchain\avr\include\avr\common.h \
+ c:\program\ files\ (x86)\atmel\studio\7.0\toolchain\avr8\avr8-gnu-toolchain\avr\include\avr\version.h \
+ c:\program\ files\ (x86)\atmel\studio\7.0\toolchain\avr8\avr8-gnu-toolchain\avr\include\avr\fuse.h \
+ c:\program\ files\ (x86)\atmel\studio\7.0\toolchain\avr8\avr8-gnu-toolchain\avr\include\avr\lock.h \
+ c:\program\ files\ (x86)\atmel\studio\7.0\toolchain\avr8\avr8-gnu-toolchain\lib\gcc\avr\5.4.0\include\stddef.h
+
+C:\Users\Hendry\DOCUME~1\_MTCNT~1\INTELL~1\ASSIGN~3\_main\sokoban\POCKET~1\firmware\src/programs/linecalibration.h:
+
+C:\Users\Hendry\DOCUME~1\_MTCNT~1\INTELL~1\ASSIGN~3\_main\sokoban\POCKET~1\firmware\src/drivers/led.h:
+
+c:\program\ files\ (x86)\atmel\studio\7.0\toolchain\avr8\avr8-gnu-toolchain\lib\gcc\avr\5.4.0\include\stdint.h:
+
+c:\program\ files\ (x86)\atmel\studio\7.0\toolchain\avr8\avr8-gnu-toolchain\avr\include\stdint.h:
+
+C:\Users\Hendry\DOCUME~1\_MTCNT~1\INTELL~1\ASSIGN~3\_main\sokoban\POCKET~1\firmware\src/drivers/linesensor.h:
+
+C:\Users\Hendry\DOCUME~1\_MTCNT~1\INTELL~1\ASSIGN~3\_main\sokoban\POCKET~1\firmware\src/drivers/button.h:
+
+C:\Users\Hendry\DOCUME~1\_MTCNT~1\INTELL~1\ASSIGN~3\_main\sokoban\POCKET~1\firmware\src/util/store.h:
+
+C:\Users\Hendry\DOCUME~1\_MTCNT~1\INTELL~1\ASSIGN~3\_main\sokoban\POCKET~1\firmware\src/util/util.h:
+
+c:\program\ files\ (x86)\atmel\studio\7.0\toolchain\avr8\avr8-gnu-toolchain\avr\include\avr\eeprom.h:
+
+c:\program\ files\ (x86)\atmel\studio\7.0\toolchain\avr8\avr8-gnu-toolchain\avr\include\avr\io.h:
+
+c:\program\ files\ (x86)\atmel\studio\7.0\toolchain\avr8\avr8-gnu-toolchain\avr\include\avr\sfr_defs.h:
+
+c:\program\ files\ (x86)\atmel\studio\7.0\toolchain\avr8\avr8-gnu-toolchain\avr\include\inttypes.h:
+
+C:\Program\ Files\ (x86)\Atmel\Studio\7.0\Packs\atmel\ATmega_DFP\1.7.374\include/avr/iom328p.h:
+
+c:\program\ files\ (x86)\atmel\studio\7.0\toolchain\avr8\avr8-gnu-toolchain\avr\include\avr\portpins.h:
+
+c:\program\ files\ (x86)\atmel\studio\7.0\toolchain\avr8\avr8-gnu-toolchain\avr\include\avr\common.h:
+
+c:\program\ files\ (x86)\atmel\studio\7.0\toolchain\avr8\avr8-gnu-toolchain\avr\include\avr\version.h:
+
+c:\program\ files\ (x86)\atmel\studio\7.0\toolchain\avr8\avr8-gnu-toolchain\avr\include\avr\fuse.h:
+
+c:\program\ files\ (x86)\atmel\studio\7.0\toolchain\avr8\avr8-gnu-toolchain\avr\include\avr\lock.h:
+
+c:\program\ files\ (x86)\atmel\studio\7.0\toolchain\avr8\avr8-gnu-toolchain\lib\gcc\avr\5.4.0\include\stddef.h:

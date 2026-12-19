@@ -106,6 +106,34 @@ To solve directly from live camera observations, use
 `solve --from-vision --calibration <prefix> --output sokoban\solution.json`.
 The camera must see both Pocketbots, the Petoi, and all caps on grid nodes.
 
+## 5.5 Setting up Microchip Studio and uploading firmware
+
+1. Download Microchip Studio 
+
+    Link #1
+https://www.microchip.com/en-us/tools-resources/microcontroller-microprocessor-tools/integrated-development-environments/microchip-studio
+
+2. On Microchip Studio, open 'pocket-bot-firmware.atsln inside firmware folder.
+
+    Link #2
+https://www.midnightmake.com/pages/working-with-source-code
+
+3. Set Build configuration to Release (refer to link #2), then select Build -> Build Solution. Output should write 'Build succeeded' for successful build
+
+4. Download and install AVRDUDE windows-mingw-x64 version, place it in permanent folder, and add the folder containing avrdude.exe to PATH. Verify installation by opening new cmd or powershell and type avrdude -v. If version number printed, installation successful. (Link 3, Link 4)
+
+    Link #3
+https://github.com/mariusgreuel/avrdude
+
+5. !IMPORTANT Power up Pocketbot when connecting with computer, otherwise it can damage the robot
+
+    Link #4 
+https://www.midnightmake.com/pages/using-the-mmp
+
+6. For Windows, run the provided program-win.bat script from the command line. For Linux, run the provided program-linux script from the terminal. (Link 4)
+
+7. Successful writing will print 'avrdude: ___ bytes of flash verified'
+
 ## 6. Run the executor
 
 First run a dry-run, which is the default and does not open serial ports:
