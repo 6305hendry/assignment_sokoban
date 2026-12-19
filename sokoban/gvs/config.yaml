@@ -1,0 +1,168 @@
+# =====================================================================
+#  Ostfalia Sokoban - ONE config file for everything.
+#  All distances in millimetres, angles in degrees, times in seconds.
+#  Change values here, never in the code.
+#  Lines marked  # MEASURE  should be measured in the lab.
+# =====================================================================
+
+# ---------------- Camera -------------------------------------------
+camera:
+  index: 0                 # 0 = first webcam. Try 1, 2 ... if the wrong camera opens (python run.py check lists them)
+  backend: auto            # auto | dshow (Windows) | msmf | v4l2 | any
+  width: 1920
+  height: 1080
+  fps: 30
+  autofocus: false         # fixed focus keeps markers sharp
+  focus: 0                 # only used when autofocus is false and the camera supports it
+  auto_exposure: true      # set false + exposure if markers blur when the Petoi walks
+  exposure: -6             # camera specific; on Windows/DirectShow usually -4 .. -8
+  hfov_deg: 70             # horizontal field of view, used only if no intrinsics file exists
+  intrinsics_file: calibration/intrinsics.json   # optional, made by: python tools/calibrate_camera.py
+
+# ---------------- Markers (interface contract layer 1) -------------
+markers:
+  dictionary: DICT_4X4_50
+  # Arena corner markers, marker CENTRE position in the arena frame.
+  # Origin = corner 0, x along the long side (towards corner 1), y towards corner 3.
+  corners:
+    0: [0, 0]
+    1: [1500, 0]
+    2: [1500, 1000]
+    3: [0, 1000]
+  corner_size: 80
+  # Objects: id, marker size, height of the marker above the floor, footprint radius.
+  petoi:     {id: 10, size: 50, height: 95}     # MEASURE height of the marker on the Petoi back
+  pocketbot: {id: 20, size: 50, height: 80, radius: 70}   # height + radius come from the Taiwanese team
+  cylinder:  {id: 30, size: 40, height: 100, radius: 30}  # cylinder to move, marker on its top face
+  target:    {id: 31, size: 40, height: 100, radius: 30}  # target cylinder, marker on its top face
+  # Rotate a marker's heading if it was stuck on at an angle (deg, added to the measured heading).
+  heading_offset: {10: 0, 20: 0, 30: 0, 31: 0}
+
+# ---------------- Robot geometry -----------------------------------
+petoi:
+  radius: 130              # circle around the marker centre that contains the whole Petoi incl. arm  # MEASURE
+  # Gripping: where the Petoi marker centre must be relative to the cylinder when kpickF works.
+  grip_standoff: 150       # distance marker centre -> cylinder centre for pickF  # MEASURE with: python run.py teleop
+  place_standoff: 155      # distance marker centre -> target centre for putF      # MEASURE
+  approach_extra: 120      # A* goal is this much further back; Align covers the last part in small steps
+  grip_pos_tol: 12         # mm, stand-off position accuracy needed before gripping
+  grip_angle_tol: 10       # deg, heading accuracy needed before gripping
+  carry_extra_radius: 40   # added to petoi.radius while the cylinder is in the claw
+
+# ---------------- Petoi serial link --------------------------------
+serial:
+  port: auto               # auto | COM5 | /dev/ttyUSB0 | /dev/tty.usbmodem...  (python run.py check lists ports)
+  baud: 115200
+  terminator: "\n"
+  min_interval: 0.15       # never send two commands faster than this
+  startup_wait: 3.0        # board resets when the port opens; wait before sending
+  echo: true               # print what the robot answers
+
+# OpenCat skill tokens. Change here if your firmware uses other names.
+commands:
+  stop: kbalance           # stand still
+  rest: krest              # sent on exit
+  forward: kwkF            # normal walk
+  slow_forward: kcrF       # crawl, used near the goal
+  backward: kbk            # walk backwards (try kbkF if kbk does not work on your firmware)
+  turn_left: kvtL          # stepping turn left; alternatives: kwkL, kcrL
+  turn_right: kvtR
+  pick: kpickF             # robot arm: pick object in front
+  place: kputF             # robot arm: put object in front
+  pick_duration: 6.0       # seconds the pick skill takes  # MEASURE
+  place_duration: 6.0      # MEASURE
+
+# ---------------- Control ------------------------------------------
+control:
+  rate_hz: 10              # see-model-plan-act loop rate
+  turn_threshold_deg: 30   # heading error above this -> turn on the spot
+  slow_radius: 150         # use slow gait within this distance of the final goal
+  waypoint_tol: 50         # waypoint reached within this distance
+  goal_tol: 40             # end of A* path reached
+  pulse_time: 0.35         # Align: length of one small step (s)
+  pulse_settle: 0.5        # Align: wait after a step before measuring again (s)
+  backoff_time: 1.5        # after placing, walk backwards this long (s)
+  grip_check_time: 1.2     # after picking, walk back this long and check the cylinder follows (s)
+  grip_check: true         # false = trust the pick skill
+  invert_turn: false       # set true if turn_left actually turns the robot clockwise when seen from the camera
+
+# ---------------- Planning -----------------------------------------
+planner:
+  grid_mm: 10              # A* cell size
+  margin: 20               # extra clearance around every obstacle
+  plan_extra_clearance: 30 # planning uses this much more clearance than the blocked-path check (fewer replans)
+  link_goal_blocks: true   # if the Pocketbot announces a goal over the link, block the line to it too
+  wall_margin: 0           # arena edge = line through corner marker centres, robot keeps petoi.radius + this inside
+  approach_directions: 12  # candidate stand-off directions around a cylinder
+  smoothing_min_spacing: 100
+  pocketbot_margin: 50
+  pocketbot_predict_s: 1.0 # stretch Pocketbot zone along its velocity by this many seconds
+
+# ---------------- Replanning, safety, timeouts ---------------------
+safety:
+  pocketbot_stop_dist: 250 # Petoi centre to Pocketbot centre; closer -> safety stop
+  petoi_lost_s: 0.5        # Petoi marker unseen longer -> safety stop
+  drift_replan: 60         # off path more than this -> replan
+  object_moved_replan: 30  # cylinder/target moved more than this -> new stand-off + replan
+  track_hold_s: 1.0        # keep predicting a hidden marker this long
+  max_retries: 3
+  task_timeout_s: 300
+  state_timeouts:          # seconds per state
+    LOCATE: 20
+    APPROACH: 90
+    ALIGN: 45
+    GRIP: 25
+    CARRY: 90
+    ALIGN_TARGET: 45
+    PLACE: 25
+    CHECK: 10
+
+# ---------------- Success check ------------------------------------
+success:
+  position_tol: 20         # moved cylinder within this of the target position
+  hold_s: 1.0              # all checks must hold this long
+  require_target_hidden: true   # target marker covered by the moved cylinder
+  use_height_check: false  # compare marker pixel size (stacked = closer to camera). Turn on after testing.
+  height_ratio_tol: 0.4    # fraction of the expected size change that must be seen
+
+# ---------------- Pocketbot link (interface contract layer 2, optional) ------
+link:
+  enabled: true
+  send_to: ["255.255.255.255"]  # IPs of the Taiwanese laptop(s); broadcast works on most lab networks
+  send_port: 5005
+  listen_port: 5006
+  rate_hz: 10
+  timeout_s: 1.0           # no Pocketbot message for this long -> vision only
+  version: 1
+
+# ---------------- Logging & display --------------------------------
+logging:
+  folder: logs
+  save_raw_video: true     # needed for --replay
+  save_overlay_video: true
+  video_fps: 10
+display:
+  window_scale: 0.6        # live window size relative to the camera image
+  show_map: true           # top-down map panel next to the camera view
+
+# ---------------- Simulation (python run.py --sim) -----------------
+sim:
+  speed: 1.0               # 2.0 = run twice as fast
+  petoi_start: [250, 250, 0]        # x, y, heading(deg)
+  cylinder: [900, 650]
+  target: [1250, 300]
+  pocketbot_mode: crossing          # none | parked | crossing
+  pocketbot_parked: [650, 450]
+  pocketbot_path: [[700, 900], [700, 100]]   # crossing mode drives back and forth
+  pocketbot_speed: 80
+  walk_speed: 70           # mm/s, kwkF
+  slow_speed: 35           # mm/s, kcrF
+  back_speed: 50
+  turn_rate: 45            # deg/s, kvtL / kvtR
+  noise_pos: 1.5           # mm per step random walk
+  drift_deg_s: 2.0         # constant curve while walking (real gaits are not straight)
+  pick_reach: 35           # pick/put succeeds if the claw lands within this of the cylinder / target
+  pocketbot_polite: true   # simulated Pocketbot waits instead of driving into the Petoi
+  camera_height: 2000
+  camera_tilt_deg: 8
+  image_noise: 4
