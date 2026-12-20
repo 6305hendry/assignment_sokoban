@@ -4,7 +4,7 @@ This checklist turns the agreed requirements and design into implementation and 
 
 ## 1. Align Existing Code with the Agreed Scope
 
-- [ ] Audit the existing planner, GVS, Petoi control, and Pocketbot firmware paths against [requirement.md](document/requirement.md) and [design.md](document/design.md).
+- [ ] Audit the existing planner, GVS, Petoi control, and Pocketbot firmware paths against [requirement.md](requirement.md) and [design.md](design.md).
 - [ ] Record and remove outdated assumptions from code and run instructions, including the old 4 × 5 board, field corner markers, colour-specific cap detection, fixed two-robot setup, and any GVS-to-Pocketbot UDP/relay path that conflicts with the agreed interface.
 - [ ] Agree the shared world-state fields, coordinate frame/units, robot identity mapping, and planner input/output format before connecting components.
 

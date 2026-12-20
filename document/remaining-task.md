@@ -1,6 +1,6 @@
 # Remaining Tasks
 
-This list comes from a static review of the repository against [requirement.md](document/requirement.md) and [design.md](document/design.md). It records work still needed; items are not assigned as permanent component ownership. Both teams should review and contribute to every component, with the tables below grouping work by the main code area.
+This list comes from a static review of the repository against [requirement.md](requirement.md) and [design.md](design.md). It records work still needed; items are not assigned as permanent component ownership. Both teams should review and contribute to every component, with the tables below grouping work by the main code area.
 
 ## Code Review Summary
 
