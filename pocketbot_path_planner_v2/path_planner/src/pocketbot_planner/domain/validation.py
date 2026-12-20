@@ -48,11 +48,13 @@ def validate_plan_request(data: dict) -> list[dict]:
         completed = set(data.get("completed_goals", []))
         goals = [n for n in field.goals if n not in completed][:len(caps)]
         data["goals"] = goals
-    if not isinstance(goals, list) or len(goals) != len(caps) or any(n not in field.goals for n in goals):
-        issues.append({"code": "GOALS", "message": "Provide one valid last-row goal for each active cap"})
+    if not isinstance(goals, list) or len(goals) != len(caps) or any(n not in field.nodes for n in goals):
+        issues.append({"code": "GOALS", "message": "Provide one valid field node as a goal for each active cap"})
+    elif len(set(goals)) != len(goals):
+        issues.append({"code": "GOAL_DUPLICATE", "message": "Each active cap needs a distinct goal node"})
     completed = data.get("completed_goals", [])
-    if not isinstance(completed, list) or any(n not in field.goals for n in completed):
-        issues.append({"code": "COMPLETED_GOALS", "message": "Completed goals must be valid field goal nodes"})
+    if not isinstance(completed, list) or any(n not in field.nodes for n in completed):
+        issues.append({"code": "COMPLETED_GOALS", "message": "Completed goals must be valid field nodes"})
     if set(goals or []) & set(completed or []):
         issues.append({"code": "GOAL_ALREADY_COMPLETE", "message": "Current goals cannot include completed goals"})
     for cap in caps:

@@ -29,6 +29,6 @@ def plan_request(data: dict) -> dict:
             barriers.append({"after_action": index, "kind": "post_push_recovery", "required_robot_ids": [action["robot_id"]]})
     result.update({"schema_version": 2, "run_id": data.get("run_id"), "field_id": field.field_id,
                    "phase_id": data.get("phase_id", 1), "robot_plans": result.pop("actions", []),
-                   "barriers": barriers, "completed_goals": data.get("completed_goals", []),
+                   "barriers": barriers, "goals": goals, "completed_goals": data.get("completed_goals", []),
                    "petoi_request": None, "diagnostics": []})
     return result

@@ -27,7 +27,9 @@ class Field:
 
     def xy(self, node: str) -> tuple[int, int]:
         value = int(node[1:])
-        return value % self.columns, value // self.columns
+        # The portrait field presents each index column vertically. Keep the
+        # graph coordinates aligned with the rendered map: E is right, S down.
+        return value // self.columns, value % self.columns
 
 
 def _make(field_id: str, columns: int) -> Field:
@@ -41,7 +43,9 @@ def _make(field_id: str, columns: int) -> Field:
                 edges.append((here, f"n{y * columns + x + 1:02d}"))
             if y + 1 < rows:
                 edges.append((here, f"n{(y + 1) * columns + x:02d}"))
-    goals = tuple(f"n{(rows - 1) * columns + x:02d}" for x in range(columns))
+    # Goals are on the visually bottom row of the portrait map (last index in
+    # each vertical node column), e.g. n03, n07, n11 for the 3x4 field.
+    goals = tuple(f"n{row * columns + columns - 1:02d}" for row in range(rows))
     return Field(field_id, rows, columns, nodes, tuple(edges), goals)
 
 
