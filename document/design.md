@@ -2,9 +2,13 @@
 
 ## 1. Purpose and Scope
 
-This design describes the system required by [requirement.md](requirement.md). The task uses bottle caps on an A3 playing field. One to three Pocketbots push caps toward planner-provided goals while following the field lines. The Petoi can move freely outside the field to retrieve a cap that has left the field and return it to a line. The vision system observes the field and robots and provides state estimates for planning and recovery.
+This design describes the system required by [requirement.md](requirement.md). The task uses bottle caps on one of two A3 playing field templates. One to three Pocketbots push caps toward planner-provided goals while following the field lines. The Petoi can move freely to reposition any cap that is off its line, whether inside or outside the field. The vision system observes the field and robots and provides state estimates for planning and recovery.
 
 The design keeps Pocketbot execution independent of the Global Vision System (GVS) communication link: a Pocketbot plan is stored in EEPROM and Pocketbots synchronize directly with one another. The GVS is not used to send Pocketbot commands over UDP.
+
+## 1.1 Pocketbot Platform Specification
+
+The Pocketbot platform specification describes a 46 × 39 mm footprint and an ATmega328P with 32 KB flash, 2 KB SRAM, and 1 KB EEPROM. Its relevant onboard hardware includes two independently controlled motors, three downward-facing reflectance sensors, an IR transmitter/receiver, five individually addressable RGB LEDs, and a tactile button. It supports line following, printed-grid navigation, and IR communication between multiple Pocketbots. The 46 × 39 mm footprint is the nominal robot envelope for field-clearance checks; verify the assembled robot's actual swept footprint, including wheels and any mounted marker, before accepting a field pattern.
 
 ## 2. Design Principles
 
@@ -73,13 +77,13 @@ The final coordinate units, message serialization, cap identity strategy, and co
 
 ### 4.2 Field and Grid Model
 
-The field generator supports exactly two printed A3 patterns: [3 × 4](field-patterns/grid_map_3x4_A3.png) and [3 × 5](field-patterns/grid_map_3x5_A3.png). Preserve each template's black/white pattern geometry when printing; do not generate arbitrary row/column counts or normalize the pattern into a regular grid. The field has no fiducial markers. Vision automatically detects the A3 sheet boundary and template geometry. Provide manual calibration as a fallback when automatic detection is unreliable. Re-detect the field or require recalibration if the camera moves; do not continue using stale coordinates after a detected geometry change. Define a physical coordinate mapping for each template and validate printed scale and clearances against Pocketbot footprint and cap diameter before use.
+The field generator supports exactly two printed A3 patterns: [3 × 4](field-patterns/grid_map_3x4_A3.png) and [3 × 5](field-patterns/grid_map_3x5_A3.png). Preserve each template's black/white pattern geometry when printing; do not generate arbitrary row/column counts or normalize the pattern into a regular grid. Print on portrait A3 paper at 100%/Actual Size; do not use Fit to Page. Map template pixel coordinates to the physical A3 sheet dimensions (297 × 420 mm). The field has no fiducial markers. Vision automatically detects the A3 sheet boundary and template geometry. Provide manual calibration as a fallback when automatic detection is unreliable. Re-detect the field or require recalibration if the camera moves; do not continue using stale coordinates after a detected geometry change. Measure the Pocketbot footprint and cap diameter, then validate clearance on both patterns; reject only a pattern whose measured clearance is insufficient.
 
-Use ArUco `DICT_4X4_50` marker ID 10 for the Petoi and IDs 20–22 for Pocketbots. Marker size, physical placement, and heading orientation must be confirmed against the hardware before use.
+Use flat-mounted 50 mm ArUco `DICT_4X4_50` markers, oriented toward each robot's front: ID 10 for the Petoi and IDs 20–22 for Pocketbots.
 
-Represent a cell as `(row, column)`, with row/column indexing and origin convention documented in configuration. Store metric coordinates as well so the Petoi can navigate continuously in the workspace. Compute cell size from A3 printable area, configured margins, and selected row/column counts; do not infer it from the old 1500 × 1000 mm arena setting.
+Represent a cell as `(row, column)`, with row/column indexing and origin convention documented in configuration. Store metric coordinates as well so the Petoi can navigate continuously in the workspace. Derive the physical coordinate mapping from the selected template's pixel coordinates and nominal A3 dimensions; do not compute a generic grid from arbitrary row/column counts or infer dimensions from the old 1500 × 1000 mm arena setting.
 
-Each run supplies the number of caps and a corresponding ordered list of goal cells. Goal cells are selected from the last row, from left to right. A run is complete when every active cap occupies its assigned goal cell.
+The overall task supports up to eight caps, with at most four caps on the playing field at a time. The Petoi brings remaining caps onto the field as the task progresses. For each planning phase, the planner receives the current cap count and positions plus the same number of goal cells, selected from the last row left to right. When the Petoi adds caps, Vision updates the world state and the Pocketbot planner replans for the new phase. Caps are interchangeable for task completion; the overall task succeeds when all required goal placements have been completed. The cap staging location, refill trigger, and handling of already occupied goal cells between phases need to be defined and validated.
 
 ### 4.3 Cap Perception and Tracking
 
@@ -95,21 +99,21 @@ The planner receives:
 - Goal cells in the last row, ordered left to right.
 - Constraints for forward-only pushing, line following, and robot collision avoidance.
 
-The planner computes cap-push actions and robot routes. A push action is valid only when the Pocketbot can approach the cap along its heading, push forward, and remain on the black line. The planner should avoid actions that push a cap off the field. When vision detects a cap displaced from its line, the planner recomputes the state and generates a revised plan.
+The planner computes cap-push actions and robot routes. A push action is valid only when the Pocketbot can approach the cap along its heading, push forward, and remain on the black line. The planner should avoid actions that push a cap off the field. When vision detects a cap displaced from its line, the task coordinator schedules Petoi correction; after vision verifies that the cap is back on a line, the planner recomputes the state and generates a revised plan.
 
-Before deployment, compile/encode the plan compactly for the Pocketbot firmware and check its size against available EEPROM. Reject the plan with a clear capacity error if it does not fit; do not begin an incomplete plan. Confirm the actual EEPROM capacity and encoding against the firmware.
+Before deployment, compile/encode the plan compactly for the Pocketbot firmware and check its size against the platform's 1 KB EEPROM after existing firmware allocations. The reference firmware targets ATmega328P and its current EEPROM map includes a PRNG seed, line calibration values, and robot ID; the inspected examples do not demonstrate route-plan storage. Establish the usable capacity and implement/verify a plan-loading path. Reject the plan with a clear capacity error if it does not fit; do not begin an incomplete plan. The 32 KB flash and 2 KB SRAM also constrain firmware and runtime state, so include code and buffer usage in the firmware build review.
 
 ### 4.5 Pocketbot Control and Synchronization
 
 Each Pocketbot executes its EEPROM plan locally. Pocketbots do not require a UDP connection to the GVS. Use direct IR broadcast for synchronization. A completion message includes run ID, step ID, robot ID, and `done` state. A Pocketbot at a synchronization barrier waits for completion from all required peers before continuing.
 
-If a robot fails to reach a step or a synchronization message is lost, a barrier timeout puts the waiting Pocketbot into a safe stopped state; it must not advance an unsafe dependent action. Timeout duration, retry policy, duplicate handling, and operator recovery remain implementation decisions to validate with the IR hardware.
+Repeat IR completion broadcasts until required peers have the completion or the barrier timeout expires. Keep each message within every receiving Pocketbot's configured IR buffer; the reference vision-client example configures 32 bytes. Deduplicate messages by run ID, step ID, and robot ID. If a robot fails to reach a step or a message is still missing at timeout, keep waiting Pocketbots safely stopped; do not advance an unsafe dependent action. Tune repeat interval and timeout with the IR hardware.
 
 ### 4.6 Petoi Recovery
 
-When GVS detects a cap displaced from its grid line, whether still inside the field or outside its boundary, the recovery coordinator marks it for Petoi correction. The Petoi approaches the cap, picks it up or repositions it, and places it on a suitable playing-field line. Vision verifies the cap is back on a line, updates the state, and triggers replanning before the Pocketbot task resumes.
+When GVS detects a cap displaced from its grid line, whether still inside the field or outside its boundary, the recovery coordinator marks it for Petoi correction. The Petoi approaches the cap, picks it up or repositions it, and places it on a suitable playing-field line. The Petoi also brings staged caps onto the field when the current phase is ready for replenishment, without exceeding four caps on the field. Vision verifies the resulting field state, updates the state, and triggers replanning before the Pocketbot task resumes.
 
-The cap return point should be chosen to avoid occupied cells, goals, and active Pocketbot routes. The Petoi's grasp/release method, operating area, and safe interaction with autonomous Pocketbots need to be validated on hardware.
+The cap return point should be chosen to avoid occupied cells, goals, and active Pocketbot routes. If the reserved Petoi route is blocked, wait for it to clear and retry within the recovery window. If it remains blocked until timeout, Pocketbots stay held and the operator decides when it is safe to resume. The Petoi's grasp/release method, operating area, and safe interaction with autonomous Pocketbots need to be validated on hardware.
 
 ### 4.7 Task Coordinator and Status
 
@@ -118,14 +122,14 @@ The task coordinator maintains states such as:
 ```text
 INITIALIZE -> CALIBRATE -> OBSERVE -> PLAN -> PREPARE_POCKETBOT_PLAN
            -> EXECUTE -> VERIFY
-                         | cap outside field
+                         | cap off line or outside field
                          v
                    PETOI_RECOVERY -> VERIFY -> REPLAN/RESUME
                          |
-                         +-> SUCCESS (all caps on assigned goals)
+                         +-> SUCCESS (all required goal cells occupied)
 ```
 
-Pocketbot plans shall include scheduled recovery windows. At each window, Pocketbots pause at designated safe waiting positions outside the Petoi recovery route. The Petoi uses a route reserved for recovery, retrieves a displaced cap, and returns it to a line before Pocketbot execution resumes. This avoids a GVS-to-Pocketbot UDP dependency. The schedule must allow a bounded recovery duration; if recovery exceeds the window, the safe extension/abort behaviour remains to be agreed. This planned-window approach does not yet define how an unexpected off-field cap is handled between windows or how a blocked reserved route is handled.
+Pocketbot plans shall include a recovery barrier after every cap push. At each barrier, Pocketbots pause at designated safe waiting positions on black lines and outside the Petoi recovery route while Vision checks whether the cap is on its line. If correction is needed, the Petoi uses a route reserved for recovery, repositions the cap, and returns it to a line; Vision then updates state and replanning occurs. During a normal recovery, Pocketbots may resume when the corrected state is verified and the route is clear. If the recovery window expires before the state is safe, Pocketbots remain held; an operator must verify the state and send an IR resume signal. This avoids a GVS-to-Pocketbot UDP dependency. Set the recovery window duration from measured Petoi recovery times.
 
 ## 5. Calibration and Configuration
 
@@ -138,9 +142,8 @@ The existing Ostfalia repository provides a camera baseline of 1920 × 1080, 30 
 - Pocketbots remain on black field lines and push caps only forward.
 - Pocketbot plan execution waits at synchronization barriers until required peers report completion.
 - A lost/uncertain robot or cap detection must not be treated as a verified state transition.
-- A cap outside the field triggers Petoi recovery planning; Pocketbots must not continue a dependent action that could interfere with recovery.
-- No path, failed recovery, timeout, or unresolved robot state is reported as a failure requiring operator attention or replanning.
-- Stop behaviour and a cross-robot recovery pause mechanism must be agreed before running mixed Petoi/Pocketbot hardware.
+- A cap displaced from its line, inside or outside the field, triggers Petoi correction; Pocketbots must not continue a dependent action that could interfere with correction.
+- No path, failed recovery, timeout, or unresolved robot state may be treated as success; report the condition and keep affected Pocketbots held until it is resolved.
 
 ## 7. Verification Plan
 

@@ -1,53 +1,31 @@
 # Requirement Conflict Review
 
-This review compares [requirement.md](requirement.md) with the repository's [Assignment 3 task description](../Pocketbot_Path_Planner/Assignment_3_Task_Description.md) and the latest Discord clarification pasted by the user. The Discord replies appear to clarify the intended hackathon setup, but the task description has not been updated to match them. The conflicts below should be resolved in the authoritative assignment materials before implementation and evaluation.
+This review checks the current requirements for internal contradictions and consistency with [design.md](design.md). Historical differences with the original assignment and Discord were reviewed earlier; this file now tracks the current requirement/design review.
 
-## A. Confirmed Conflicts
+## Resolved Inconsistencies
 
-| # | Topic | Assignment 3 task description | Discord clarification / current requirement | Conflict and impact | Suggested resolution |
-|---|---|---|---|---|---|
-| C-01 | Manipulated objects | Assignment task calls the movable object a cylinder and describes carrying it to a target cylinder. | Discord clarifies bottle caps and Pocketbots pushing them to goals. User decision A1: the “cylinder” refers to the bottle cap; Pocketbots push it toward goals, and Petoi retrieves a cap if it leaves the field and returns it to a line. | Terminology and handling method differ in the source documents. The agreed task is one bottle-cap Sokoban task with Petoi as recovery support, not a separate cylinder-stacking demo. | Resolved by user clarification A1. Requirements PTO-0002/0003/0004 and GVS-0001/0010/0011 capture the clarified roles. |
-| C-02 | Field and movement model | Assignment task describes Petoi moving freely in the workspace. | Discord says Pocketbots must remain on black lines; user decision A2 says Petoi moves freely to recover caps outside the field. | Different motion constraints apply to the robots, so a single shared motion model would be incorrect. | Resolved by user decision A2: line/grid-constrained Pocketbot navigation and free-space Petoi recovery. Requirements PKB-0003/0013 and PTO-0005 record the split. |
-| C-03 | Goals and completion | Original task description refers to placing the movable object at its target. | Discord defines last-row goal cells, one per cap; user decision B2 confirms the planner receives cap count and goal positions, with one goal per cap. | Original wording does not describe the clarified grid goal model. | Resolved by user decision B2. Use one goal per cap, supplied to the planner, and report success when all caps reach their assigned goals. |
-| C-04 | Vision markers and field | Existing repo vision uses ArUco markers on arena corners, Petoi, Pocketbot, and cylinders. | User decision A3: the A3 field has no fiducial markers; ArUco markers are attached to robots; bottle-cap detection does not depend on colour. | The old field/cylinder marker layout cannot be used unchanged. Robot marker detection remains compatible with the clarified setup. | Resolved by user decision A3. Update vision to detect the unmarked field/caps and use ArUco only on robots. Requirement GVS-0006 and GVS-0020 record this. |
-| C-05 | Team ownership | Task description assigns Pocketbot programming to the Taiwanese team and describes Ostfalia's Petoi/shared vision work. | User decision A4: do not divide owners; both teams are equally responsible for every component. | Exclusive ownership language conflicts with the agreed equal responsibility. | Resolved by user decision A4. Requirement headings group by subsystem only and do not indicate exclusive ownership. |
-| C-06 | Vision-to-Pocketbot communication | `ostfalia_sokoban_global_vison/INTERFACE.md` specifies optional UDP world-state broadcast and Pocketbot status messages. | User decision A5: no UDP link between Vision and Pocketbot for this task. Pocketbots execute EEPROM plans and synchronize directly with one another. | The old optional UDP interface does not match the latest agreed task communication architecture. | Resolved by user decision A5. Treat the old UDP interface as superseded for this task; retain EEPROM execution and direct inter-Pocketbot synchronization. Requirements PKB-0007 and GVS-0014 record this. |
-| C-07 | Object count and robots | Describes one Pocketbot, a movable cylinder, and a target cylinder. | Discord specifies one Petoi, three Pocketbots, and up to eight bottle caps. User decision A6: configure one to three Pocketbots. | Repo robot count is outdated. | Resolved by user decision A6: support a configurable deployment of one to three Pocketbots. Requirement PKB-0002 records the range. |
-| C-08 | Arena dimensions | Repository README/config describes a 1500 × 1000 mm arena. | User decision A7: use an A3 sheet with configurable dimensions: 2–6 rows and 2–6 columns; 3 × 5 is the assignment default. | Old arena size cannot describe the new task. Exact cell dimensions and margins on A3 still need to be set/measured. | Resolved for field format and configurable grid range by A7. Remove the old 1500 × 1000 mm arena assumption; record cell geometry when the field layout is finalized. |
-
-## B. Ambiguities Reviewed
-
-| # | Topic | What is known | What remains unclear | Suggested resolution |
-|---|---|---|---|---|
-| B-01 | Petoi role | Discord allows Petoi to pick up any cap and prefers it outside the field. | Petoi retrieves a cap only when it has left the field, then returns it to a line. | Resolved by user decision B1. |
-| B-02 | Goal count | Up to eight caps; goals are in the last row, left to right, one per cap. | Planner receives cap count and goal positions; each run has one goal per cap. | Resolved by user decision B2. |
-| B-03 | Round-cap displacement | Side pushers help keep cap pushes straight. | Vision detects a cap displaced from its grid line and planner replans from the updated position. | Resolved by user decision B3. |
-| B-04 | CV test images | Existing references mention `field_000.png` through `field_009.png`, but files are absent. | Team will create a function to generate test images of the A3 field. | Resolved by user decision B4. |
-| B-05 | Demo setup / remaining geometry | Repo provides the camera baseline and A3 field format is confirmed. | Exact cell size/margins and unique ArUco IDs for up to three Pocketbots are not yet specified. | Camera and field type resolved; configure these remaining integration details. |
-
-## C. Items That Are Not Conflicts
-
-- The Petoi being allowed to pick any cap is consistent with the team deciding how best to use it; it does not prescribe which cap it must pick.
-- Pre-planned Pocketbot paths and direct inter-Pocketbot synchronization are compatible. Synchronization is still useful when one robot must finish a step before another begins.
-- The Discord clarification that bottle-cap colour does not matter resolves the earlier colour question; it does not conflict with another requirement in the supplied task description.
+| ID | Conflict found | Resolution recorded |
+|---|---|---|
+| RC-01 | Petoi recovery was described in some rows as applying only to caps outside the field, while other rows require correction of caps that are off-line inside the field too. | PTO-0002–0005 and GVS-0010–0012 now state that Petoi corrects any cap off its line, inside or outside the field. |
+| RC-02 | GVS-0012 and an earlier planner description implied immediate replanning from an off-line cap, while the agreed behaviour is Petoi correction first. | The planner replans after vision verifies that Petoi returned the cap to a line. |
+| RC-03 | Earlier design text allowed arbitrary grid sizes and computed generic cell sizes, conflicting with the two supplied patterns. | GVS-0007 and design now support only the supplied 3×4 and 3×5 A3 templates and preserve their pattern geometry. |
+| RC-04 | Design described outside-field-only recovery and did not always match the off-line recovery requirement. | Task flow and safety wording now trigger Petoi correction for any cap off its line. |
 
 ## Review Decisions
 
-| Item | Decision | Status |
-|---|---|---|
-| B1 — Petoi role | Petoi retrieves a bottle cap only when it leaves the field, returns it to a line, and may operate outside the field. | Resolved |
-| B2 — Goal count | Planner receives the cap count and goal positions; there is one goal per cap in each run. | Resolved |
-| B3 — Cap displaced from grid line | Vision detects the displacement and the planner replans using the updated position. | Resolved |
-| B4 — CV test images | Generate test images of the A3 playing field with a team-built function. | Resolved |
-| B5 — Ostfalia demo setup | Use the repo camera baseline: 1920 × 1080 USB webcam, 30 fps, fixed focus, overhead at 1.5–2.5 m. Use the A3 field and configure grid geometry/unique robot marker IDs. | Camera and field type resolved; grid geometry and IDs remain to be configured |
-| A1 — Object/task context | The movable “cylinder” is the bottle cap. Pocketbots push it to goals; Petoi retrieves caps that leave the field and returns them to a line. | Resolved |
-| A2 — Robot movement model | Pocketbots follow the grid lines; Petoi can move freely to recover a cap outside the field. | Resolved |
-| A3 — Marker and cap detection | A3 field has no fiducial markers; robots have ArUco markers; cap detection is independent of colour. | Resolved |
-| A4 — Team responsibility | Both teams are equally responsible for every component; no exclusive component owner. | Resolved |
-| A5 — Vision/Pocketbot communication | No UDP link between Vision and Pocketbot; Pocketbots execute EEPROM plans and synchronize directly with each other. | Resolved |
-| A6 — Pocketbot count | Support a configurable deployment of one to three Pocketbots. | Resolved |
-| A7 — Field/grid size | Use an A3 sheet; grid dimensions configurable to 2–6 rows and 2–6 columns, with 3 × 5 as the assignment default. | Resolved; exact cell dimensions remain to be configured |
+| ID | Requirement/design tension | A | B | C | Status |
+|---|---|---|---|---|---|
+| RC-05 | Pocketbot plans run from EEPROM and cannot receive UDP from the GVS, but Petoi recovery is triggered by vision when a cap goes off-line. | Pocketbots pause at a barrier after every cap push; Vision checks alignment and Petoi corrects the cap if needed. If the recovery window expires, an operator verifies the state and sends IR resume. | A cap displacement is handled at the next scheduled window only. | Add a direct IR recovery-request/ready message among Pocketbots. | Resolved: user chose a barrier after every push and operator IR resume after timeout. GVS-0012, PKB-0009, and design.md record the behaviour. |
+| RC-06 | Petoi recovery may be blocked by a robot or object on its reserved route. | Wait for the route to clear and retry within the recovery window. If the route remains blocked at timeout, hold Pocketbots for operator IR resume. | Immediately abort recovery. | Ignore the blocked route and use it. | Resolved: user selected wait and retry. Design-conflict DC-02 records the timeout fallback. |
+| RC-07 | Pattern geometry could be changed by printer scaling, making the vision map differ from the physical field. | Print the selected A3 template at 100%/Actual Size; map pixels to 297 × 420 mm. | Fit to Page and calibrate the resulting scaled pattern. | Measure the printed pattern dimensions after each print. | Resolved: user selected A. GVS-0017 and design.md record actual-size printing and mapping. |
+| RC-08 | Robot pose/heading detection depends on marker size and orientation. | Use 50 mm flat-mounted ArUco markers, IDs 10 and 20–22, oriented toward each robot's front. | Use smaller 40 mm markers. | Measure each robot mount before choosing marker size. | Resolved: user selected A. GVS-0020 and design.md record marker size and placement. |
+| RC-09 | IR sync messages can be lost or repeated, which may cause a Pocketbot to wait forever or process one step twice. | Repeat broadcasts, deduplicate by run/step/robot, and hold at the barrier after timeout. | Send once and hold immediately if incomplete. | Resolve recovery behaviour after hold. | Resolved: user selected A. Design-conflict DC-07 records the protocol; retry/timeout values remain for hardware validation. |
+| RC-10 | Recovery waiting positions must not violate the rule that Pocketbots remain on black lines. | Place safe waiting positions on black lines and outside the reserved Petoi route. | Allow Pocketbots to park off-line during recovery. | Hold Pocketbots in place without specifying a position. | Resolved from PKB-0003: design.md and design-conflict.md require on-line waiting positions. |
+| RC-11 | Virtual cap IDs can be re-associated, but success was worded as if each cap had a permanent assigned goal. | Treat caps as interchangeable and test whether every required goal cell is occupied. | Preserve permanent cap-to-goal assignment through tracking. | Re-associate IDs but retain a fixed cap-to-goal map. | Resolved from DC-05: GVS-0010 and design.md use goal occupancy for success. |
+| RC-12 | GVS-0008 permits up to eight caps, while GVS-0009 requires one distinct goal per cap in the last row. The 3×4 and 3×5 fields provide only four and five last-row cells. | Support up to eight caps total but no more than four on the field at once; Petoi adds caps in phases and Pocketbot replans after field-state updates. | Limit the total task to four caps. | Change the goal row/layout to accommodate all eight simultaneously. | Resolved by user: up to eight total, maximum four on-field, Petoi replenishes, and Pocketbot replans. Staging/refill trigger and cross-phase goal handling remain design details (DC-13). |
 
-## Overall Assessment
+## Review Notes
 
-The review identified **eight source conflicts**. User decisions A1–A7 and B1–B5 have resolved the intended task behaviour. Remaining integration details are exact cell dimensions/margins and unique ArUco IDs for up to three Pocketbots. The task description and stale interface documents still need to be reconciled with the reviewed requirements before implementation.
+- Pocketbot execution remains EEPROM-based with no GVS-to-Pocketbot UDP link; coordination uses IR barriers and operator IR resume on timeout.
+- Remaining hardware validation items are tracked in [design-conflict.md](design-conflict.md).
+- RC-12/DC-13 is resolved by limiting concurrent field caps to four and replenishing in phases; operational staging and goal-phase details remain open in design-conflict.md.
