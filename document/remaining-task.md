@@ -1,6 +1,6 @@
 # Remaining Tasks
 
-This list comes from a static review of the repository against [requirement.md](requirement.md) and [design.md](design.md). It records work still needed; items are not assigned as permanent component ownership. Both teams should review and contribute to every component, with the tables below grouping work by the main code area.
+This list tracks the repository against [requirement.md](requirement.md) and [design.md](design.md). The repository contains both legacy integrated code and the newer `pocketbot_path_planner_v2` prototype. Findings about the legacy paths remain open even where v2 has a simulated counterpart. Items are not assigned as permanent component ownership; both teams should review and contribute to every component.
 
 ## Code Review Summary
 
@@ -16,6 +16,36 @@ This list comes from a static review of the repository against [requirement.md](
 | P1 | Pocketbot firmware turn handling stops on a timeout even if the center sensor did not find the next line; the caller cannot distinguish a completed turn from a failed turn. | [pocketbot files/firmware/src/programs/sokoban1.c](pocketbot%20files/firmware/src/programs/sokoban1.c:232) | Return/report motion completion or failure and prevent the planner from treating a timed-out turn as a valid pose transition. |
 | P1 | The existing `sokoban1.c` function is compiled but not reachable from the firmware program-selection loop. | [pocketbot files/firmware/src/core/main.c](pocketbot%20files/firmware/src/core/main.c:157) | Add the agreed application to the selectable/boot path or document a deliberate dedicated firmware entry point. |
 | P2 | The repo contains duplicate GVS source and planner copies, plus two firmware trees; edits can silently diverge. The planner copies currently match, while the two `sokoban1.c` copies differ. | `sokoban/gvs/sokoban/`, `ostfalia_sokoban_global_vison/sokoban/`, `sokoban/pocketbot_planner.py`, `Pocketbot_Path_Planner/python/pocketbot_planner.py`, and both `pocketbot files/firmware/` trees | Choose one source of truth or add a repeatable sync/build step and clearly identify which firmware tree is flashed. |
+
+## Planner v2 Implementation Checkpoint — 2026-12-20
+
+This checkpoint was added after the latest review of `pocketbot_path_planner_v2`. “Implemented” below means present in the v2 software prototype; it does not mean verified on the physical field or robot.
+
+### Implemented in v2
+
+| Area | Current implementation | Evidence |
+|---|---|---|
+| Field selection | UI and Python service expose the 3 × 4 and 3 × 5 field variants, with node labels and graph rendering. | `pocketbot_path_planner_v2/path_planner/src/pocketbot_planner/domain/field.py`, `web/app.js` |
+| Pocketbot setup | Planner accepts one to three Pocketbots and displays configured IDs, headings, and QR tags. | `web/index.html`, `web/app.js` |
+| Cap constraints | API validates up to four active caps and up to eight active plus waiting caps; goal count must match active caps. | `domain/validation.py` |
+| Pocketbot movement | Search offers A* (`h = 0`) and BFS over forward, left, and right actions; no reverse action is generated. | `algorithms/search.py`, `domain/transitions.py` |
+| Petoi simulation | Expanded outer grid, editable `pNN` start node, simulated cap refill and pickup/place recovery are represented in the UI. Recovery tests candidate cap placements and replans Pocketbot from a feasible candidate. | `web/app.js` |
+| Playback controls | Play/Pause, Step Back, Step Forward, and Reset control the combined playback simulation. Petoi actions appear in the same sequence, in red. Playback completion keeps the final positions visible. | `web/app.js`, `web/styles.css` |
+| Recent recovery fix | Petoi candidate placement no longer excludes goal nodes; a cap may be carried onto an unoccupied goal when that enables a valid Pocketbot plan. | `web/app.js` recovery candidate filter |
+
+### Still open for v2 and integration
+
+| Priority | Remaining task | Team grouping | Completion evidence |
+|---|---|---|---|
+| P0 | Verify the generated graph against the exact line connectivity and dimensions of both supplied PNG patterns. The current topology is a first-pass orthogonal graph. | Joint: Ostfalia + NTNU | Graph nodes and edges map to measured printed patterns at 100% scale. |
+| P0 | Extend Petoi recovery when no single-cap relocation yields a plan; search coordinated placements of multiple caps or provide a clear actionable failure state. | Joint: Ostfalia + NTNU | A multi-cap blocked case recovers when a feasible sequence exists, or reports why no sequence is possible. |
+| P0 | Model cap staging, persistent completed goals, and phase inventory across all eight caps. Current refill UI adds a cap and another goal, but does not yet preserve a full task lifecycle with placed caps as obstacles. | Joint: Ostfalia + NTNU | End-to-end simulated phases preserve all cap and goal state from start through completion. |
+| P0 | Replace simulated Petoi and Pocketbot motion with camera-verified state, real Petoi control, EEPROM plan loading, and direct IR coordination. | Ostfalia (vision/Petoi) + NTNU (Pocketbot/IR), jointly integrated | Hardware demo verifies pickup/place, pushes, barriers, timeout hold, and safe resume. |
+| P1 | Add repeatable software checks for field variants, invalid input, push legality, recovery candidate selection, refill limits, and playback stepping/backtracking. | Joint: Ostfalia + NTNU | Automated checks pass for documented representative cases. |
+| P1 | Define Reset semantics for a complete task run, including whether cap, goal, refill, and robot state return to the phase-start snapshot or user-entered setup. | Joint: Ostfalia + NTNU | Design decision documented and reflected in the UI. |
+| P1 | Validate field clearance, marker placement/visibility, camera calibration, cap geometry detection, and Petoi reach on the real A3 setup. | Ostfalia, with NTNU field/robot review | Measurements and real-camera evidence recorded for both patterns. |
+
+The older workstream tables below continue to describe outstanding work in the legacy repository paths and hardware integration. The v2 checkpoint above records prototype progress without closing those legacy or hardware tasks.
 
 ## Ostfalia Workstream — Vision and Petoi
 
@@ -39,7 +69,6 @@ This list comes from a static review of the repository against [requirement.md](
 | P0 | Generalize planner and executor for one to three Pocketbots; remove fixed two-robot command/state assumptions. | `sokoban/pocketbot_planner.py`, `sokoban/executor.py`, `sokoban/vision.py` | Planner and interface handle each supported robot count without phantom robot state/actions. |
 | P0 | Implement phased planning: at most four active caps, up to eight total, goals for each phase, Petoi refill, and replan from updated vision state. | `sokoban/pocketbot_planner.py`, `sokoban/solver.py`, `sokoban/executor.py`; agree goal lifecycle with Ostfalia | End-to-end simulation completes all phases and verifies every required goal placement. |
 | P0 | Add compact EEPROM plan encoding, capacity checks against the 1 KB device after existing allocations, and a verified firmware loading/execution path. | `pocketbot files/firmware/src/programs/sokoban1.c`, `store.h`, `main.c`, Python executor | Oversized plans are rejected before movement; supported plans execute fully without a PC sending each action. |
-| P0 | Implement direct IR peer synchronization with run ID, step ID, robot ID, completion state, repeats/deduplication, barriers, and safe timeout/operator-resume handling. | `pocketbot files/firmware/src/programs/sokoban1.c`, `irmini/`; agreement with Ostfalia recovery phases | Lost/duplicate messages do not advance dependent actions; timeout leaves robots held until the required resume. |
 | P1 | Add command validation and payload bounds to the serial/IR forwarding code that remains in use; report line-follow/turn/push completion versus failure. | `pocketbot files/firmware/src/programs/irforwarding.c`, `sokoban1.c` | Malformed/oversized commands cannot corrupt memory or be reported as completed movement. |
 | P1 | Wire the Sokoban application into a documented firmware entry/program-selection path and consolidate duplicate firmware copies. | `pocketbot files/firmware/src/core/main.c`, project file, `sokoban/pocketbot files/firmware/` | The flashed build starts the intended Sokoban program and has a single maintained source. |
 | P1 | Validate line-following, forward-only cap pushing, side-pusher geometry, turn accuracy, retreat, and safe waiting positions on the real robot. | Firmware, field templates; field dimensions from Ostfalia | Recorded low-speed hardware runs for both patterns and relevant push/turn cases. |
@@ -56,4 +85,4 @@ This list comes from a static review of the repository against [requirement.md](
 
 ## Review Scope
 
-This review was static: source files and configuration were read, but tests and hardware runs were not executed. Existing test files were reviewed as code; their presence does not establish that the current agreed requirements are met.
+The legacy repository review remains static. For the v2 checkpoint, JavaScript syntax and whitespace checks passed, and representative planner service states were exercised manually. No automated test suite or physical hardware run was performed; listed prototype features are not hardware-verified.
