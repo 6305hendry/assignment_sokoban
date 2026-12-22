@@ -1,9 +1,4 @@
-/*
- * CFile1.c
- *
- * Created: 2026-12-22 12:10:06
- *  Author: Hendry
- */ 
+//2026 12 22
 
 #include "programs/linefollowing.h"
 
@@ -25,6 +20,7 @@
 #define MAX_SPEED 45          // lowered from 100 so the robot doesn't overshoot white gaps
 #define TURN_SPEED 25         // steady speed for 90-degree turns
 #define MIN_LINE_THRESHOLD 45
+#define LED_FULL_BRIGHTNESS 100
 
 #define NUM_CALIBRATION_STEPS 5
 
@@ -43,7 +39,7 @@
 #define CMD_REV  4
 
 // - - - EDIT YOUR SEQUENCE HERE - - - //
-const uint8_t sequence[] = {0,1,1,0,2,3};
+const uint8_t sequence[] = {1, 0,1, 0,2,3,4,0};
 const uint8_t seqLength = sizeof(sequence) / sizeof(sequence[0]);
 
 // - - - prototypes - - - //
@@ -51,7 +47,7 @@ const uint8_t seqLength = sizeof(sequence) / sizeof(sequence[0]);
 static void calibrate();
 static void readCalibratedSensors(uint16_t *sensors);
 static void runCalibrationCycle(uint8_t steps, uint16_t *minReadings, uint16_t *maxReadings);
-static void showDirection(int8_t dir);
+static void showSensorLEDs();
 
 static uint8_t isWhiteGap();
 static void followPD(int8_t dirSign, int32_t *lastError, uint32_t *lastLinePos);
@@ -99,6 +95,8 @@ void runLNFW()
 		{
 			case CMD_STAY:
 			stopMotors();
+			readCalibratedSensors(sensors);
+			showSensorLEDs();
 			_delay_ms(1000);
 			break;
 
@@ -134,13 +132,24 @@ void runLNFW()
 	ledRefresh();
 }
 
+// Updates LEDs 0, 2, and 4 to 100% brightness if sensor >= threshold, else off
+static void showSensorLEDs()
+{
+	ledClear();
+	ledSet(0, 0, (sensors[0] >= MIN_LINE_THRESHOLD) ? LED_FULL_BRIGHTNESS : 0, 0);
+	ledSet(2, 0, (sensors[1] >= MIN_LINE_THRESHOLD) ? LED_FULL_BRIGHTNESS : 0, 0);
+	ledSet(4, 0, (sensors[2] >= MIN_LINE_THRESHOLD) ? LED_FULL_BRIGHTNESS : 0, 0);
+	ledRefresh();
+}
+
 // Returns 1 if all 3 sensors see white (the gap surrounding a node)
 static uint8_t isWhiteGap()
 {
 	readCalibratedSensors(sensors);
-	return (sensors[0] <= MIN_LINE_THRESHOLD &&
-	sensors[1] <= MIN_LINE_THRESHOLD &&
-	sensors[2] <= MIN_LINE_THRESHOLD);
+	showSensorLEDs();
+	return (sensors[0] < MIN_LINE_THRESHOLD &&
+	sensors[1] < MIN_LINE_THRESHOLD &&
+	sensors[2] < MIN_LINE_THRESHOLD);
 }
 
 // Drives forward (dirSign = 1) or backward (dirSign = -1) across 2 white gaps to reach the next node
@@ -176,6 +185,9 @@ static void moveToNextNode(int8_t dirSign)
 	motorRight(dirSign * MAX_SPEED);
 	_delay_ms(NODE_CENTER_NUDGE_MS);
 	stopMotors();
+
+	readCalibratedSensors(sensors);
+	showSensorLEDs();
 }
 
 // Rotates 90 degrees: turnDir = -1 (CCW), turnDir = 1 (CW)
@@ -191,8 +203,9 @@ static void turn90(int8_t turnDir)
 	{
 		if(buttonDown()) return;
 		readCalibratedSensors(sensors);
+		showSensorLEDs();
 
-		if(sensors[1] > MIN_LINE_THRESHOLD)
+		if(sensors[1] >= MIN_LINE_THRESHOLD)
 		{
 			break;
 		}
@@ -216,12 +229,13 @@ static void followPD(int8_t dirSign, int32_t *lastError, uint32_t *lastLinePos)
 	int32_t error, derivative, motorPowerDiff, left, right, baseSpeed;
 
 	readCalibratedSensors(sensors);
+	showSensorLEDs();
 
 	for(i = 0; i < NUM_LINE_SENSORS; ++i)
 	{
 		lineAvg += (uint64_t)(sensors[i]) * (i * 100);
 		lineSum += sensors[i];
-		if(sensors[i] > MIN_LINE_THRESHOLD)
+		if(sensors[i] >= MIN_LINE_THRESHOLD)
 		{
 			lineOn = 1;
 		}
@@ -250,7 +264,6 @@ static void followPD(int8_t dirSign, int32_t *lastError, uint32_t *lastLinePos)
 
 	motorLeft(left);
 	motorRight(right);
-	showDirection(error);
 }
 
 static void stopMotors()
@@ -326,44 +339,3 @@ static void readCalibratedSensors(uint16_t *sensors)
 		sensors[i] = ((sensors[i] - minReadings[i]) * 100) / (maxReadings[i] - minReadings[i] + 1);
 	}
 }
-
-static void showDirection(int8_t dir)
-{
-	dir = clamp(dir, -100, 100);
-
-	if(dir < -50)
-	{
-		ledSet(0, 0, abs(dir) - 50, 0);
-		ledSet(1, 0, 50, 0);
-		ledSet(2, 0, 50, 0);
-		ledSet(3, 0, 0, 0);
-		ledSet(4, 0, 0, 0);
-	}
-	else if(dir < 0)
-	{
-		ledSet(0, 0, 0, 0);
-		ledSet(1, 0, abs(dir), 0);
-		ledSet(2, 0, 50, 0);
-		ledSet(3, 0, 0, 0);
-		ledSet(4, 0, 0, 0);
-	}
-	else if(dir <= 50)
-	{
-		ledSet(0, 0, 0, 0);
-		ledSet(1, 0, 0, 0);
-		ledSet(2, 0, 50, 0);
-		ledSet(3, 0, abs(dir), 0);
-		ledSet(4, 0, 0, 0);
-	}
-	else if(dir <= 100)
-	{
-		ledSet(0, 0, 0, 0);
-		ledSet(1, 0, 0, 0);
-		ledSet(2, 0, 50, 0);
-		ledSet(3, 0, 50, 0);
-		ledSet(4, 0, abs(dir) - 50, 0);
-	}
-
-	ledRefresh();
-}
-

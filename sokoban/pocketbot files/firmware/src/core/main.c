@@ -13,6 +13,8 @@
 #include "programs/irforwarding.h"
 #include "programs/visionclient.h"
 #include "programs/sokoban1.h"
+#include "programs/sokoban2.h"
+#include "programs/lnfw2.h"
 
 #include "irmini/irmini.h"
 
