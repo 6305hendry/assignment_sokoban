@@ -54,6 +54,7 @@ C_SRCS +=  \
 ../src/drivers/serial.c \
 ../src/irmini/irmini.c \
 ../src/programs/barcode.c \
+../src/programs/lndbg2.c \
 ../src/programs/sokoban1.c \
 ../src/programs/cylon.c \
 ../src/programs/fence.c \
@@ -88,6 +89,7 @@ src/drivers/motor.o \
 src/drivers/serial.o \
 src/irmini/irmini.o \
 src/programs/barcode.o \
+src/programs/lndbg2.o \
 src/programs/sokoban1.o \
 src/programs/cylon.o \
 src/programs/fence.o \
@@ -115,6 +117,7 @@ src/drivers/motor.o \
 src/drivers/serial.o \
 src/irmini/irmini.o \
 src/programs/barcode.o \
+src/programs/lndbg2.o \
 src/programs/sokoban1.o \
 src/programs/cylon.o \
 src/programs/fence.o \
@@ -142,6 +145,7 @@ src/drivers/motor.d \
 src/drivers/serial.d \
 src/irmini/irmini.d \
 src/programs/barcode.d \
+src/programs/lndbg2.d \
 src/programs/sokoban1.d \
 src/programs/cylon.d \
 src/programs/fence.d \
@@ -169,6 +173,7 @@ src/drivers/motor.d \
 src/drivers/serial.d \
 src/irmini/irmini.d \
 src/programs/barcode.d \
+src/programs/lndbg2.d \
 src/programs/sokoban1.d \
 src/programs/cylon.d \
 src/programs/fence.d \
@@ -269,6 +274,13 @@ src/irmini/irmini.o: ../src/irmini/irmini.c
 	
 
 src/programs/barcode.o: ../src/programs/barcode.c
+	@echo Building file: $<
+	@echo Invoking: AVR/GNU C Compiler : 5.4.0
+	$(QUOTE)C:\Program Files (x86)\Atmel\Studio\7.0\toolchain\avr8\avr8-gnu-toolchain\bin\avr-gcc.exe$(QUOTE)  -x c -funsigned-char -funsigned-bitfields -DF_CPU=8000000 -D__STDC_LIMIT_MACROS -DNDEBUG  -I"C:\Program Files (x86)\Atmel\Studio\7.0\Packs\atmel\ATmega_DFP\1.7.374\include" -I"C:\Users\Hendry\DOCUME~1\_MTCNT~1\INTELL~1\ASSIGN~3\_main\sokoban\POCKET~1\firmware\src" -I"../src"  -Os -ffunction-sections -fdata-sections -fpack-struct -fshort-enums -Wall -mmcu=atmega328p -B "C:\Program Files (x86)\Atmel\Studio\7.0\Packs\atmel\ATmega_DFP\1.7.374\gcc\dev\atmega328p" -c -std=gnu99 -MD -MP -MF "$(@:%.o=%.d)" -MT"$(@:%.o=%.d)" -MT"$(@:%.o=%.o)"   -o "$@" "$<" 
+	@echo Finished building: $<
+	
+
+src/programs/lndbg2.o: ../src/programs/lndbg2.c
 	@echo Building file: $<
 	@echo Invoking: AVR/GNU C Compiler : 5.4.0
 	$(QUOTE)C:\Program Files (x86)\Atmel\Studio\7.0\toolchain\avr8\avr8-gnu-toolchain\bin\avr-gcc.exe$(QUOTE)  -x c -funsigned-char -funsigned-bitfields -DF_CPU=8000000 -D__STDC_LIMIT_MACROS -DNDEBUG  -I"C:\Program Files (x86)\Atmel\Studio\7.0\Packs\atmel\ATmega_DFP\1.7.374\include" -I"C:\Users\Hendry\DOCUME~1\_MTCNT~1\INTELL~1\ASSIGN~3\_main\sokoban\POCKET~1\firmware\src" -I"../src"  -Os -ffunction-sections -fdata-sections -fpack-struct -fshort-enums -Wall -mmcu=atmega328p -B "C:\Program Files (x86)\Atmel\Studio\7.0\Packs\atmel\ATmega_DFP\1.7.374\gcc\dev\atmega328p" -c -std=gnu99 -MD -MP -MF "$(@:%.o=%.d)" -MT"$(@:%.o=%.d)" -MT"$(@:%.o=%.o)"   -o "$@" "$<" 

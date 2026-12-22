@@ -215,6 +215,10 @@ Discarded input sections
                 0x00000000        0x4 src/programs/barcode.o
  .bss.lineFollowLastPos.2193
                 0x00000000        0x4 src/programs/barcode.o
+ .text          0x00000000        0x0 src/programs/lndbg2.o
+ .data          0x00000000        0x0 src/programs/lndbg2.o
+ .bss           0x00000000        0x0 src/programs/lndbg2.o
+ .comment       0x00000000       0x31 src/programs/lndbg2.o
  .text          0x00000000        0x0 src/programs/sokoban1.o
  .data          0x00000000        0x0 src/programs/sokoban1.o
  .bss           0x00000000        0x0 src/programs/sokoban1.o
@@ -671,6 +675,7 @@ LOAD src/drivers/motor.o
 LOAD src/drivers/serial.o
 LOAD src/irmini/irmini.o
 LOAD src/programs/barcode.o
+LOAD src/programs/lndbg2.o
 LOAD src/programs/sokoban1.o
 LOAD src/programs/cylon.o
 LOAD src/programs/fence.o
