@@ -1,6 +1,6 @@
 //2026 12 22
 
-#include "programs/linefollowing.h"
+#include "programs/lnfw2.h"
 
 #include "drivers/linesensor.h"
 #include "drivers/motor.h"
@@ -17,10 +17,13 @@
 
 // - - - defines - - - //
 
-#define MAX_SPEED 45          // lowered from 100 so the robot doesn't overshoot white gaps
-#define TURN_SPEED 25         // steady speed for 90-degree turns
+#define MAX_SPEED 25          // lowered from 100 so the robot doesn't overshoot white gaps
+#define TURN_SPEED 10         // steady speed for 90-degree turns
 #define MIN_LINE_THRESHOLD 45
 #define LED_FULL_BRIGHTNESS 100
+#define CALIBRATION_SPEED 20
+#define CALIBRATION_STEP_DELAY_MS 8   // tunes the 90-degree sweep angle (5 LEDs * 5 steps * 12ms = 300ms)
+
 
 #define NUM_CALIBRATION_STEPS 5
 
@@ -39,7 +42,7 @@
 #define CMD_REV  4
 
 // - - - EDIT YOUR SEQUENCE HERE - - - //
-const uint8_t sequence[] = {1, 0,1, 0,2,3,4,0};
+const uint8_t sequence[] = {1, 0, 1, 0, 2, 3, 4, 0};
 const uint8_t seqLength = sizeof(sequence) / sizeof(sequence[0]);
 
 // - - - prototypes - - - //
@@ -282,21 +285,30 @@ static void calibrate()
 		minReadings[i] = UINT16_MAX;
 	}
 
-	motorLeft(20);
-	motorRight(-20);
+	// 1. Rotate 90 deg CW
+	motorLeft(CALIBRATION_SPEED);
+	motorRight(-CALIBRATION_SPEED);
 	runCalibrationCycle(NUM_CALIBRATION_STEPS, minReadings, maxReadings);
 
+	// Stop and let inertia settle before reversing
 	stopMotors();
-	_delay_ms(50);
-	motorLeft(-20);
-	motorRight(20);
+	_delay_ms(150);
+
+	// 2. Rotate 180 deg CCW (90 deg past center)
+	motorLeft(-CALIBRATION_SPEED);
+	motorRight(CALIBRATION_SPEED);
 	runCalibrationCycle(NUM_CALIBRATION_STEPS * 2, minReadings, maxReadings);
 
+	// Stop and let inertia settle before reversing
 	stopMotors();
-	_delay_ms(50);
-	motorLeft(20);
-	motorRight(-20);
+	_delay_ms(150);
+
+	// 3. Rotate 90 deg CW back to starting heading
+	motorLeft(CALIBRATION_SPEED);
+	motorRight(-CALIBRATION_SPEED);
 	runCalibrationCycle(NUM_CALIBRATION_STEPS, minReadings, maxReadings);
+
+	stopMotors();
 
 	eeprom_write_block(minReadings, (void*)STORE_MIN_READING_SENSOR_1_ADDR, sizeof(uint16_t) * NUM_LINE_SENSORS);
 	eeprom_write_block(maxReadings, (void*)STORE_MAX_READING_SENSOR_1_ADDR, sizeof(uint16_t) * NUM_LINE_SENSORS);
@@ -323,9 +335,11 @@ static void runCalibrationCycle(uint8_t steps, uint16_t *minReadings, uint16_t *
 				maxReadings[k] = max(sensors[k], maxReadings[k]);
 				minReadings[k] = min(sensors[k], minReadings[k]);
 			}
+			_delay_ms(CALIBRATION_STEP_DELAY_MS);
 		}
 	}
 }
+
 
 static void readCalibratedSensors(uint16_t *sensors)
 {

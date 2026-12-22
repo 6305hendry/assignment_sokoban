@@ -198,6 +198,12 @@
     <Compile Include="src\programs\barcode.h">
       <SubType>compile</SubType>
     </Compile>
+    <Compile Include="src\programs\lndbg2.c">
+      <SubType>compile</SubType>
+    </Compile>
+    <Compile Include="src\programs\lndbg2.h">
+      <SubType>compile</SubType>
+    </Compile>
     <Compile Include="src\programs\lnfw2.c">
       <SubType>compile</SubType>
     </Compile>

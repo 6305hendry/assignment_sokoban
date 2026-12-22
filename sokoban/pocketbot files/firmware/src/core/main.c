@@ -15,6 +15,7 @@
 #include "programs/sokoban1.h"
 #include "programs/sokoban2.h"
 #include "programs/lnfw2.h"
+#include "programs/lndbg2.h"
 
 #include "irmini/irmini.h"
 
@@ -158,7 +159,7 @@ int main(void)
 				ledRefresh();
 
 				// start the program; we block here until the program is complete
-				if     (program == 0) runSokobanSolving();
+				if     (program == 0) runLndbg2();
 				else if(program == 1) runLNFW();
 				else if(program == 2) runSokobanSolving2();
 				else if(program == 3) runLineFollowingProgram();
