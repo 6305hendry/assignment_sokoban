@@ -27,7 +27,7 @@ def solve(caps, robots, goals=None, seconds=120.0):
         result = planner.plan(state=initial, goals=goals, seconds=seconds)
     if result["status"] != "solved":
         raise RuntimeError(result.get("reason", "planner did not find a solution"))
-    return {
+    solution = {
         "status": result["status"],
         "initial": initial,
         "goals": goals,
@@ -41,12 +41,45 @@ def solve(caps, robots, goals=None, seconds=120.0):
         "expanded": result["expanded"],
         "ms": result["ms"],
     }
+    solution["command_sequence"] = build_command_sequence(solution)
+    return solution
+
+
+def build_command_sequence(solution):
+    """Create open-loop firmware commands, including retreat immediately after each push."""
+    if len(solution["states"]) != len(solution["steps"]) + 1:
+        raise ValueError("Solution must contain exactly one more state than planner steps.")
+    commands = []
+    for index, step in enumerate(solution["steps"]):
+        robot_count = len(solution["states"][index]["robots"])
+        if step["type"] == "petoi":
+            commands.append([0] * robot_count)
+            continue
+        before = solution["states"][index]
+        caps = set(before["caps"])
+        step_commands = list(step["ops"])
+        if len(step_commands) != robot_count:
+            raise ValueError("Each car step must contain one operation per Pocketbot.")
+        pushers = []
+        for robot_index, ((node, heading), operation) in enumerate(zip(before["robots"], step_commands)):
+            if operation == 1 and planner.neighbor(node, heading) in caps:
+                step_commands[robot_index] = 4
+                pushers.append(robot_index)
+        commands.append(step_commands)
+        if pushers:
+            retreat = [0] * robot_count
+            for robot_index in pushers:
+                retreat[robot_index] = 5
+            commands.append(retreat)
+    return commands
 
 
 def load_puzzle(path):
     """Load {caps, robots, goals?} JSON; robots may be [[node, heading], ...]."""
     with open(path, "r", encoding="utf-8") as file:
         puzzle = json.load(file)
+    if "pocketbot_count" in puzzle and puzzle["pocketbot_count"] != len(puzzle["robots"]):
+        raise ValueError("pocketbot_count must match the number of robot poses in the puzzle.")
     robots = []
     for robot in puzzle["robots"]:
         if isinstance(robot, dict):
@@ -55,7 +88,12 @@ def load_puzzle(path):
             robots.append(parse_robot_pose(f"{robot[0]}:{robot[1]}"))
         else:
             robots.append((int(robot[0]), int(robot[1])))
-    return solve(puzzle["caps"], robots, puzzle.get("goals"))
+    result = solve(puzzle["caps"], robots, puzzle.get("goals"))
+    if "robot_ids" in puzzle:
+        if len(puzzle["robot_ids"]) != len(robots):
+            raise ValueError("robot_ids must contain one EEPROM ID per robot pose.")
+        result["robot_ids"] = puzzle["robot_ids"]
+    return result
 
 
 def save_solution(result, path):

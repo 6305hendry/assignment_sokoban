@@ -30,6 +30,9 @@ def load_solution(path):
 
 
 def run_solver(args, cfg):
+    configured_count = cfg["pocketbot"]["count"]
+    if not isinstance(configured_count, int) or not 1 <= configured_count <= 15:
+        raise ValueError("pocketbot.count must be an integer between 1 and 15.")
     if args.input:
         result = load_puzzle(args.input)
     elif args.from_vision:
@@ -52,9 +55,32 @@ def run_solver(args, cfg):
         result = prompt_puzzle()
     else:
         raise ValueError("Choose --interactive, --input FILE, --from-vision, or both --caps and --robots.")
+    robot_count = len(result["initial"]["robots"])
+    if not args.input and robot_count != cfg["pocketbot"]["count"]:
+        raise ValueError(f"Entered {robot_count} Pocketbots, but pocketbot.count is {cfg['pocketbot']['count']}.")
+    robot_ids = result.pop("robot_ids", None)
+    if robot_ids is None:
+        robot_ids = cfg["pocketbot"].get("robot_ids", [])
+    if len(robot_ids) != robot_count and any(value is not None for value in robot_ids):
+        raise ValueError("Configured EEPROM robot_ids must match the solved Pocketbot count.")
+    if len(robot_ids) == robot_count and all(value is not None for value in robot_ids):
+        result["robot_ids"] = [int(value) for value in robot_ids]
+        result["command_packets"] = Executor.encode_solution_packets(result, result["robot_ids"], cfg)
+        result["command_packet_status"] = "encoded"
+    else:
+        result["command_packet_status"] = (
+            "not_encoded: configure pocketbot.robot_ids or puzzle robot_ids with the EEPROM IDs"
+        )
+        print("[solver] serial packets not encoded: configure EEPROM IDs in config.yaml or the puzzle file.")
     if args.output:
-        save_solution(result, args.output)
-        print(f"[solver] saved plan and state sequence to {args.output}")
+        output_path = args.output
+    else:
+        puzzle_name = os.path.splitext(os.path.basename(args.input))[0] if args.input else "typed"
+        output_path = os.path.join(
+            os.path.dirname(__file__), "puzzle_files", "result", f"{puzzle_name}_result.json"
+        )
+    save_solution(result, output_path)
+    print(f"[solver] saved plan and command sequence to {output_path}")
     print(f"[solver] {len(result['tokens'])} moves; optimal={result['optimal']}; "
           f"sequence: {result['sequence']}")
     return result
@@ -92,9 +118,7 @@ def main(argv=None):
         view_live(cfg, prefix)
         return 0
     if args.mode == "solve":
-        result = run_solver(args, cfg)
-        if not args.output:
-            print(json.dumps(result, indent=2))
+        run_solver(args, cfg)
         return 0
     if args.mode == "execute":
         if not args.plan:

@@ -26,9 +26,10 @@ vision:
       ranges: [[[35, 60, 50], [85, 255, 255]]]
 
 pocketbot:
+  count: 2 # Number of field Pocketbots; puzzle-file robot poses may override this for solving.
   serial_port: COM3
   baud: 19200
-  robot_ids: [null, null] # Set to the two Pocketbots' EEPROM IDs before live execution.
+  robot_ids: [null, null] # Ordered EEPROM IDs; configure one ID per Pocketbot before packet output/live execution.
   command_timeout_s: 8
   settle_timeout_s: 12
   stopped_speed_mm_s: 40

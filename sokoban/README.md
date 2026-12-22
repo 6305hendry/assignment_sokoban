@@ -1,8 +1,11 @@
 # Pocketbot + Petoi Sokoban system
 
 This folder joins the existing Pocketbot planner, Ostfalia global-vision (GVS)
-modules, cylinder detector, and the Pocketbot firmware interface. The planner's
-map is **4 columns × 5 rows**, nodes are numbered `row * 4 + column`, and default
+modules, cylinder detector, and the Pocketbot firmware interface. It supports
+**1–15 Pocketbots**; set `pocketbot.count` and provide one matching marker ID
+and EEPROM robot ID per Pocketbot for live operation. A puzzle file can instead
+define the solver's count through its `robots` array (optionally confirmed by
+`pocketbot_count`). The planner's map is **4 columns × 5 rows**, nodes are numbered `row * 4 + column`, and default
 goals are nodes `0,1,2,3,4,5`. Headings are `N=0, E=1, S=2, W=3`.
 
 The GVS and board-grid calibrations are separate files created together with the
@@ -81,8 +84,14 @@ sokoban\.venv\Scripts\python.exe sokoban\run.py solve --caps 6,8,9,10,14,15 --ro
 ```
 
 The `--interactive` prompts accept cap nodes, robot poses such as `12:N,17:E`,
-and optional goal nodes. Solver outputs include the 3-digit move tokens, every
-planner step, and `states` (initial state plus one after each token).
+and optional goal nodes. Solver outputs include move tokens, every planner
+step, and `states` (initial state plus one after each token). The
+`command_sequence` is open-loop: each entry contains one firmware command per
+Pocketbot (`0=stay`, `1=forward`, `2=CW`, `3=CCW`, `4=push`, `5=retreat`).
+After every push command, a retreat command is included automatically; the
+planned pusher ends at the cap's original node, matching the firmware's
+retreat-to-B behavior. No camera
+feedback is needed to generate this sequence.
 
 ## 5. Solve from a puzzle file
 
@@ -96,7 +105,8 @@ Create a UTF-8 JSON file, for example `puzzle.json`:
 }
 ```
 
-Then solve and save the complete execution plan:
+Then solve and save the complete execution plan. Without `--output`, the result
+is saved under `sokoban/puzzle_files/result/`:
 
 ```powershell
 sokoban\.venv\Scripts\python.exe sokoban\run.py solve --input puzzle.json --output sokoban\solution.json
@@ -104,7 +114,7 @@ sokoban\.venv\Scripts\python.exe sokoban\run.py solve --input puzzle.json --outp
 
 To solve directly from live camera observations, use
 `solve --from-vision --calibration <prefix> --output sokoban\solution.json`.
-The camera must see both Pocketbots, the Petoi, and all caps on grid nodes.
+The camera must see all configured Pocketbots, the Petoi, and all caps on grid nodes.
 
 ## 5.5 Setting up Microchip Studio and uploading firmware
 
@@ -152,8 +162,10 @@ Before any hardware execution:
 
 1. Flash `irforwarding.c` on the relay Pocketbot and `sokoban1.c` on both field
    Pocketbots.
-2. Set `pocketbot.robot_ids` in `sokoban/config.yaml` to the two **EEPROM robot
-   IDs** used by the firmware. These are not the ArUco marker IDs.
+2. Set `pocketbot.count`, `markers.pocketbots`, and `pocketbot.robot_ids` in
+   `sokoban/config.yaml` to the same number of Pocketbots. The robot IDs are the
+   **EEPROM IDs** used by the firmware, not the ArUco marker IDs. Their order
+   must match the order of the Pocketbot marker IDs and puzzle robot poses.
 3. Set the relay Pocketbot's serial port and Petoi Bluetooth COM port in the
    respective YAML configs. Confirm the Pocketbot baud is 19200 and Petoi
    OpenCat tokens and pick/place durations are correct.
@@ -175,13 +187,20 @@ one cap before any placement (the Petoi can hold only one cap at a time).
 
 ### Packet mapping
 
-The executor uses the firmware values `STAY=0`, `FORWARD=1`, `CW=2`, `CCW=3`,
-`FWD_PUSH=4`, and `RETREAT=5`. A planner forward into an occupied cap becomes
-`FWD_PUSH`; after vision confirms the cap moved, the executor sends `RETREAT`.
-Each serial payload is `0x02, robot_id_1, packed_step_command_1, robot_id_2,
-packed_step_command_2`, framed by three `0xAA` bytes and three `0x55` bytes as
-required by `irforwarding.c`. The step ID is the high nibble and firmware
-command is the low nibble, matching `sokoban1.c`.
+The generated `command_packets` are complete serial byte arrays for
+`irforwarding.c`: three `0xAA` header bytes, payload
+`0x02, (robot_id, packed_step_command)` repeated for each Pocketbot, then three
+`0x55` footer bytes. The step ID is the high nibble and firmware command is
+the low nibble, matching `sokoban1.c`. One packet is emitted for each
+`command_sequence` entry; pushes are followed by a separate `RETREAT` packet.
+Packet output requires EEPROM IDs in the config or puzzle file. With IDs not
+configured, the saved result still contains the logical command sequence and
+states, and reports `command_packet_status` as `not_encoded`.
+
+The IR receiver's `IR_BUFFER_LEN` is 32 bytes, so this packet format supports
+at most 15 Pocketbots. The generated list is open-loop and does not add
+camera-based verification or timing delays; verify command timing and push
+duration on the actual hardware before playback.
 
 ## Scope and hardware validation
 

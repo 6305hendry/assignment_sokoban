@@ -157,7 +157,7 @@ int main(void)
 
 				// start the program; we block here until the program is complete
 				if     (program == 0) runSokobanSolving();
-				else if(program == 1) runIRForwardingProgram();
+				else if(program == 1) runLNFW();
 				else if(program == 2) runSokobanSolving2();
 				else if(program == 3) runLineFollowingProgram();
 				else if(program == 4) runLineDebugProgram();

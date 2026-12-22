@@ -24,7 +24,7 @@ src\irmini\irmini.c
 
 src\programs\barcode.c
 
-src\programs\lndbg2.c
+src\programs\lnfw2.c
 
 src\programs\sokoban1.c
 

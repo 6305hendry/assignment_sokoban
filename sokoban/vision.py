@@ -71,8 +71,11 @@ class VisionSystem:
     def __init__(self, cfg, prefix):
         self.cfg = cfg
         robot_ids = [cfg["markers"]["petoi"]] + list(cfg["markers"]["pocketbots"])
-        if len(cfg["markers"]["pocketbots"]) != 2:
-            raise ValueError("Vision configuration must define exactly two Pocketbot marker IDs.")
+        expected_count = cfg["pocketbot"]["count"]
+        if not 1 <= expected_count <= 15:
+            raise ValueError("pocketbot.count must be between 1 and 15.")
+        if len(cfg["markers"]["pocketbots"]) != expected_count:
+            raise ValueError("markers.pocketbots must contain one marker ID per configured Pocketbot.")
         if len(set(robot_ids + list(range(4)))) != len(robot_ids) + 4:
             raise ValueError("Petoi, Pocketbot, and arena-corner marker IDs must be unique.")
         self.prefix = calibration_prefix(prefix)
@@ -149,7 +152,7 @@ class VisionSystem:
         robots = []
         for pose in state["robots"]:
             if pose is None or not pose["seen"]:
-                raise ValueError("Both Pocketbot markers must be visible to read the initial state.")
+                raise ValueError("All configured Pocketbot markers must be visible to read the initial state.")
             node = self.xy_to_node(pose["x"], pose["y"])
             heading = int(round((math.pi / 2 - pose["theta"]) / (math.pi / 2))) % 4
             robots.append((node, heading))

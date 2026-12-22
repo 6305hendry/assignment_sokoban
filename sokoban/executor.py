@@ -19,10 +19,10 @@ class PocketbotLink:
 
     def __init__(self, cfg):
         ids = cfg["pocketbot"]["robot_ids"]
-        if len(ids) != 2 or any(value is None for value in ids):
-            raise ValueError("Set pocketbot.robot_ids to the two EEPROM IDs before live execution.")
+        if not 1 <= len(ids) <= planner.MAX_ROBOTS or any(value is None for value in ids):
+            raise ValueError(f"Set pocketbot.robot_ids to 1..{planner.MAX_ROBOTS} EEPROM IDs before live execution.")
         ids = [int(value) for value in ids]
-        if ids[0] == ids[1]:
+        if len(set(ids)) != len(ids):
             raise ValueError("Pocketbot EEPROM IDs must be different.")
         if any(not 0 <= value <= 255 for value in ids):
             raise ValueError("Pocketbot EEPROM IDs must fit in one byte (0..255).")
@@ -38,20 +38,33 @@ class PocketbotLink:
     def close(self):
         self.serial.close()
 
-    def send(self, commands):
-        if len(commands) != 2:
-            raise ValueError("Exactly two Pocketbot commands are required.")
-        step_id = self.sequence_id & 0x0F
+    @classmethod
+    def encode_packet(cls, robot_ids, commands, step_id, header, footer, framing):
+        if not 1 <= len(robot_ids) <= planner.MAX_ROBOTS or len(commands) != len(robot_ids):
+            raise ValueError(f"Expected matching robot IDs and commands for 1..{planner.MAX_ROBOTS} Pocketbots.")
+        if len(set(robot_ids)) != len(robot_ids):
+            raise ValueError("Pocketbot EEPROM IDs must be different.")
+        if any(not 0 <= int(robot_id) <= 255 for robot_id in robot_ids):
+            raise ValueError("Pocketbot EEPROM IDs must fit in one byte (0..255).")
+        if not 0 <= step_id <= 15:
+            raise ValueError("Pocketbot step ID must fit in four bits.")
+        if not 1 <= framing <= 16:
+            raise ValueError("Serial framing byte count must be between 1 and 16.")
+        if any(not 0 <= int(command) <= cls.RETREAT for command in commands):
+            raise ValueError("Pocketbot firmware command must be in the range 0..5.")
+        if not 0 <= header <= 255 or not 0 <= footer <= 255:
+            raise ValueError("Serial header and footer must fit in one byte.")
         payload = bytearray([0x02])
-        for robot_id, command in zip(self.robot_ids, commands):
-            if not 0 <= command <= self.RETREAT:
-                raise ValueError(f"Unknown Pocketbot firmware command: {command}")
-            payload.extend((robot_id & 0xFF, (step_id << 4) | command))
-        framing = self.cfg["pocketbot"]["serial_framing_bytes"]
-        packet = (
-            bytes([self.cfg["pocketbot"]["serial_header"]]) * framing
-            + bytes(payload)
-            + bytes([self.cfg["pocketbot"]["serial_footer"]]) * framing
+        for robot_id, command in zip(robot_ids, commands):
+            payload.extend((int(robot_id), (step_id << 4) | int(command)))
+        return bytes([header]) * framing + bytes(payload) + bytes([footer]) * framing
+
+    def send(self, commands):
+        packet = self.encode_packet(
+            self.robot_ids, commands, self.sequence_id & 0x0F,
+            self.cfg["pocketbot"]["serial_header"],
+            self.cfg["pocketbot"]["serial_footer"],
+            self.cfg["pocketbot"]["serial_framing_bytes"],
         )
         self.serial.write(packet)
         self.serial.flush()
@@ -250,6 +263,19 @@ class Executor:
         self.gvs_cfg.commands.place = cfg["petoi"]["place_token"]
         self.petoi = None
 
+    @staticmethod
+    def encode_solution_packets(solution, robot_ids, cfg):
+        """Encode the solver's open-loop command sequence as IR-forwarder serial packets."""
+        pocketbot_cfg = cfg["pocketbot"]
+        return [
+            list(PocketbotLink.encode_packet(
+                robot_ids, commands, index & 0x0F,
+                pocketbot_cfg["serial_header"], pocketbot_cfg["serial_footer"],
+                pocketbot_cfg["serial_framing_bytes"],
+            ))
+            for index, commands in enumerate(solution["command_sequence"])
+        ]
+
     def close(self):
         if self.petoi:
             self.petoi.close()
@@ -305,9 +331,15 @@ class Executor:
 
     @staticmethod
     def translate_ops(token, before):
-        if len(token) != 3 or token[0] != "1":
-            raise ValueError(f"Expected a three-digit Pocketbot action token, got {token!r}.")
-        commands = [int(token[1]), int(token[2])]
+        robot_count = len(before["robots"])
+        width = max(2, robot_count)
+        if len(token) != width + 1 or token[0] != "1":
+            raise ValueError(f"Expected a {width + 1}-digit Pocketbot action token, got {token!r}.")
+        commands = [int(value) for value in token[1:robot_count + 1]]
+        if any(value not in range(4) for value in commands):
+            raise ValueError(f"Invalid Pocketbot operation in token {token!r}.")
+        if any(value != "0" for value in token[robot_count + 1:]):
+            raise ValueError(f"Unused Pocketbot token digits must be zero in {token!r}.")
         pushers = []
         caps = set(before["caps"])
         for index, (node, heading) in enumerate(before["robots"]):
@@ -332,26 +364,26 @@ class Executor:
                 if sorted(actual["caps"]) != sorted(expected["caps"]):
                     return False
                 return all(actual["robots"][i] == tuple(expected["robots"][i])
-                           for i in range(2) if i not in pushers)
+                           for i in range(len(actual["robots"])) if i not in pushers)
             self._wait_until(
                 pushed_and_settled, "cap push and other Pocketbot movements",
                 timeout=self.cfg["pocketbot"]["command_timeout_s"],
             )
-            commands = [PocketbotLink.STAY, PocketbotLink.STAY]
+            commands = [PocketbotLink.STAY] * len(before["robots"])
             for index in pushers:
                 commands[index] = PocketbotLink.RETREAT
             self.pocketbot.send(commands)
         self._wait_until(lambda actual: self._matches(actual, expected),
                          "Pocketbots and caps to reach the planned state")
-        self.pocketbot.send([PocketbotLink.STAY, PocketbotLink.STAY])
+        self.pocketbot.send([PocketbotLink.STAY] * len(before["robots"]))
         self._wait_until(lambda actual: self._matches(actual, expected) and self._robots_stopped(),
                          "Pocketbots to stop on their nodes")
 
     def execute(self, solution):
         if len(solution["tokens"]) + 1 != len(solution["states"]):
             raise ValueError("Solution must contain exactly one more state than move tokens.")
-        if self.live and len(solution["states"][0]["robots"]) != 2:
-            raise ValueError("Live execution requires a plan containing both Pocketbots.")
+        if self.live and len(solution["states"][0]["robots"]) != len(self.cfg["pocketbot"]["robot_ids"]):
+            raise ValueError("Live plan robot count must match pocketbot.robot_ids.")
         if self.live and len(solution.get("lift", [])) > 1:
             raise RuntimeError(
                 "The Petoi can hold one cap at a time, but this plan needs multiple early lifts. "
@@ -366,7 +398,7 @@ class Executor:
                 raise RuntimeError("Observed initial positions do not match the solution; re-solve from current vision.")
             self.pocketbot = PocketbotLink(self.cfg)
             self.petoi = PetoiController(self.cfg, self.gvs_cfg, self.vision)
-            self.pocketbot.send([PocketbotLink.STAY, PocketbotLink.STAY])
+            self.pocketbot.send([PocketbotLink.STAY] * len(solution["states"][0]["robots"]))
             self._wait_until(
                 lambda state: self._matches(state, solution["states"][0]) and self._robots_stopped(),
                 "Pocketbots to stop at the initial nodes",
@@ -377,7 +409,7 @@ class Executor:
                 before, expected = solution["states"][index], solution["states"][index + 1]
                 if token[0] == "2":
                     if self.live:
-                        self.pocketbot.send([PocketbotLink.STAY, PocketbotLink.STAY])
+                        self.pocketbot.send([PocketbotLink.STAY] * len(before["robots"]))
                         self._wait_until(
                             lambda state: self._matches(state, before) and self._robots_stopped(),
                             "Pocketbots to stay at their nodes before Petoi handling",
@@ -414,7 +446,7 @@ class Executor:
             print("[executor] solution sequence complete")
         except Exception:
             if self.live and self.pocketbot:
-                self.pocketbot.send([PocketbotLink.STAY, PocketbotLink.STAY])
+                self.pocketbot.send([PocketbotLink.STAY] * len(solution["states"][0]["robots"]))
             if self.petoi:
                 self.petoi.robot.stop()
             raise

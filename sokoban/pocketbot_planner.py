@@ -4,20 +4,21 @@ Map: 4 x 5 line-following grid, node n = y * 4 + x, (0, 0) top-left, y grows dow
 Headings: 0 = N, 1 = E, 2 = S, 3 = W.  Goals by default: nodes 0..5 = (0..3, 0) and (0..1, 1).
 
 Model
-- Two Pocketbots on the field. Every time step each car does one op:
+- One to fifteen Pocketbots on the field. Every time step each car does one op:
   0 stay, 1 forward one node, 2 rotate 90 deg clockwise, 3 rotate 90 deg counter-clockwise.
   All cars act at the same time. Driving forward into a cap pushes it one node further.
 - Conservative collision rules: a car never enters a node occupied by a car at the start of the
   step (no following, no swapping); a pushed cap needs an empty node (no cap, no car) behind it;
-  all destinations of cars and pushed caps differ.
+  all destinations of cars and pushed caps differ. After a push, the pusher retreats to the
+  cap's starting node, matching the firmware's retreat-to-B behavior.
 - Objective: fewest time steps; among those, fewest car actions (non-zero digits).
 - Caps and cars may start on goals. Finished = every cap on a goal and no car parked on an empty goal.
 - Petoi (preliminary, depends on the Petoi team's design): it acts only at the start (lift the
   fewest caps needed off the field) and at the end (put caps on the goals that are still empty).
 
-Program string: one 3-digit token per step, comma separated, e.g. "112,101,200".
-  digit 1 = Petoi (1 not acting, 2 acting; all cars stay, token "200")
-  digit 2 = car 1 op, digit 3 = car 2 op (0 stay, 1 forward, 2 cw, 3 ccw)
+Program string: one token per step, comma separated, e.g. "112,101,200" for two Pocketbots.
+  digit 1 = Petoi (1 not acting, 2 acting; all cars stay)
+  following digits = one op per Pocketbot (0 stay, 1 forward, 2 cw, 3 ccw)
 
 Command line examples
   python pocketbot_planner.py --scene demo
@@ -41,7 +42,7 @@ import time
 W_, H_ = 4, 5
 N_NODES = W_ * H_
 GOALS = (0, 1, 2, 3, 4, 5)
-MAX_GOALS, MAX_ROBOTS = 8, 2
+MAX_GOALS, MAX_ROBOTS = 8, 15
 N, E, S, W = 0, 1, 2, 3
 DIR = ((0, -1), (1, 0), (0, 1), (-1, 0))
 OP_NAMES = ("stay", "forward", "cw", "ccw")
@@ -395,9 +396,7 @@ def feasible(initial, goals, max_nodes=400000):
         return sm + (best if best > 0 else 0)
 
     def k_of(m, r):
-        if R == 1:
-            return m * 400 + r[0]
-        return m * 400 + (r[0] * 20 + r[1] if r[0] < r[1] else r[1] * 20 + r[0])
+        return m, tuple(sorted(r))
 
     m0 = mask_of(initial["caps"])
     r0 = tuple(n for n, _ in initial["robots"])
@@ -478,28 +477,39 @@ def _expand(m, cars):
     for c in cars:
         occ |= BIT[c >> 2]
     out = []
-    if len(cars) == 1:
-        for o in _car_options(cars[0], m, occ):
-            if o[0] != 0:
-                m2 = ((m & ~BIT[o[2]]) | BIT[o[3]]) if o[2] >= 0 else m
-                out.append(((o[0],), (o[1],), m2, o[2] >= 0, 1))
-        return out
-    A = _car_options(cars[0], m, occ)
-    B = _car_options(cars[1], m, occ)
-    for a in A:
-        for b in B:
-            if a[0] == 0 and b[0] == 0:
+    options = [_car_options(car, m, occ) for car in cars]
+    chosen, destinations = [], set()
+
+    def expand(index, m2, pushed_from, pushed_to, actions):
+        if index == len(cars):
+            if actions:
+                out.append((tuple(option[0] for option in chosen),
+                            tuple(option[1] for option in chosen), m2,
+                            bool(pushed_from), actions))
+            return
+        for option in options[index]:
+            destination = option[1] >> 2
+            if destination in destinations or destination in pushed_to:
                 continue
-            if a[0] == 1 and b[0] == 1:
-                ta, tb = a[1] >> 2, b[1] >> 2
-                if ta == tb or (a[3] >= 0 and (a[3] == tb or a[3] == b[3])) or (b[3] >= 0 and b[3] == ta):
+            source, cap_destination = option[2], option[3]
+            if source >= 0:
+                if source in pushed_from or cap_destination in pushed_to or cap_destination in destinations:
                     continue
-            m2 = m
-            if a[2] >= 0:
-                m2 = (m2 & ~BIT[a[2]]) | BIT[a[3]]
-            if b[2] >= 0:
-                m2 = (m2 & ~BIT[b[2]]) | BIT[b[3]]
-            out.append(((a[0], b[0]), (a[1], b[1]), m2, a[2] >= 0 or b[2] >= 0, (a[0] != 0) + (b[0] != 0)))
+                next_m = (m2 & ~BIT[source]) | BIT[cap_destination]
+                pushed_from.add(source)
+                pushed_to.add(cap_destination)
+            else:
+                next_m = m2
+            destinations.add(destination)
+            chosen.append(option)
+            expand(index + 1, next_m, pushed_from, pushed_to, actions + (option[0] != 0))
+            chosen.pop()
+            destinations.remove(destination)
+            if source >= 0:
+                pushed_from.remove(source)
+                pushed_to.remove(cap_destination)
+
+    expand(0, m, set(), set(), 0)
     return out
 
 
@@ -528,9 +538,7 @@ def apply_ops(s, ops):
 
 
 def _code_key(m, cars):
-    if len(cars) == 1:
-        return m * 6400 + cars[0]
-    return m * 6400 + (cars[0] * 80 + cars[1] if cars[0] < cars[1] else cars[1] * 80 + cars[0])
+    return m, tuple(sorted(cars))
 
 
 def _make_code_heuristic(goals, R, info):
@@ -722,13 +730,17 @@ def build_result(initial, goals, lift, car_plan, extra=None):
 
 
 def sequence(steps, robot_count=2):
-    """Pocketbot program string: per step 3 digits = Petoi (1 none, 2 acting), car 1, car 2."""
+    """Pocketbot program string: Petoi digit followed by one digit per Pocketbot."""
     tokens = []
+    width = max(2, robot_count)
     for st in steps:
         if st["type"] == "petoi":
-            tokens.append("2" + "0" * MAX_ROBOTS)
+            tokens.append("2" + "0" * width)
         else:
-            tokens.append("1" + "".join(str(st["ops"][i]) if i < robot_count else "0" for i in range(MAX_ROBOTS)))
+            ops = st["ops"]
+            if len(ops) != robot_count or any(op not in range(4) for op in ops):
+                raise ValueError("each car step must contain one valid operation per Pocketbot")
+            tokens.append("1" + "".join(str(op) for op in ops).ljust(width, "0"))
     return ",".join(tokens)
 
 
@@ -748,11 +760,12 @@ def replay_sequence(initial, goals, text, lift=()):
 
 
 def _replay_token(s, goals, token, lifts):
-    """One step of replay_sequence(): Petoi lift/place ("200") or a car step ("1ab")."""
-    if len(token) != 3 or token[0] not in "12" or any(ch not in "0123" for ch in token[1:]):
+    """One step of replay_sequence(): Petoi action or one op digit per Pocketbot."""
+    width = max(2, len(s["robots"]))
+    if len(token) != width + 1 or token[0] not in "12" or any(ch not in "0123" for ch in token[1:]):
         raise ValueError("bad token: " + token)
     if token[0] == "2":
-        if token != "200":
+        if any(ch != "0" for ch in token[1:]):
             raise ValueError("cars must stay while the Petoi acts: " + token)
         if lifts:
             cap = lifts.pop(0)
@@ -761,10 +774,12 @@ def _replay_token(s, goals, token, lifts):
         if g is None:
             raise ValueError("no empty goal to place a cap on")
         return {"robots": s["robots"], "caps": sorted(s["caps"] + [g])}
+    if any(ch != "0" for ch in token[1 + len(s["robots"]):]):
+        raise ValueError("unused Pocketbot token digits must be zero: " + token)
     return apply_ops(s, [int(token[i + 1]) for i in range(len(s["robots"]))])
 
 
-# ---------- Scenarios (same as the simulator; two cars, heading 0 = north) ----------
+# ---------- Scenarios (heading 0 = north) ----------
 def _rng(seed):
     """mulberry32, bit-identical to the simulator's random generator."""
     a = seed & 0xFFFFFFFF
@@ -876,7 +891,7 @@ def _parse_robots(text):
 
 def main(argv=None):
     import argparse
-    p = argparse.ArgumentParser(description="Pocketbot cap-pushing planner (2 cars, simultaneous steps).")
+    p = argparse.ArgumentParser(description="Pocketbot cap-pushing planner (simultaneous steps).")
     p.add_argument("--scene", help="demo, ongoal, edge, bottom, frozen, corner, random, arbitrary")
     p.add_argument("--seed", type=int, default=12, help="seed for --scene random / arbitrary")
     p.add_argument("--caps", help="cap nodes, e.g. 6,8,9,10,14,15 or (2,1);(0,2);...")
