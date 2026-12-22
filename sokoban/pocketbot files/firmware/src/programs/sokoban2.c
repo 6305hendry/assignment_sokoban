@@ -105,13 +105,17 @@ void runSokobanSolving2(void)
 	int32_t lastError = 0;
 	uint32_t lastLinePos = 100;
 
-	// initialize hardware and load robot ID
+	uint8_t n_com = 5;
 
+	// initialize hardware and load robot ID
+	
+	len=2;
+	
 	motorLeft(0);
 	motorRight(0);
 	motorUseHardBrake(1);
 	id = eeprom_read_byte((const uint8_t*)STORE_ID_ADDR);
-	uint8_t buffer[]={IR_COMMAND_COMPOUND_MOVE,id,CMD_FORWARD,CMD_CCW,CMD_CW,CMD_FWD_PUSH,CMD_RETREAT};
+	uint8_t buffer[][3]={{IR_COMMAND_COMPOUND_MOVE,id,CMD_FORWARD},{IR_COMMAND_COMPOUND_MOVE,id,CMD_CCW},{IR_COMMAND_COMPOUND_MOVE,id,CMD_CW},{IR_COMMAND_COMPOUND_MOVE,id,CMD_FWD_PUSH},{IR_COMMAND_COMPOUND_MOVE,id,CMD_RETREAT}};
 
 	// calibrate reflectance sensors once on startup
 	_delay_ms(1000);
@@ -121,16 +125,17 @@ void runSokobanSolving2(void)
 
 	while(!done)
 	{
+		for (int ii=0; i<n_com; i++){
 		// check for incoming IR packets matching this robot's ID
-			if(buffer[0] == IR_COMMAND_COMPOUND_MOVE)
+			if(buffer[ii][0] == IR_COMMAND_COMPOUND_MOVE)
 			{
-				len = 7;
+				//len = 7;
 				for(i = 1; i < len; i += 2)
 				{
-					if(buffer[i] == id)
+					if(buffer[ii][i] == id)
 					{
-						incomingStepId = (buffer[i + 1] >> 4);
-						incomingCmd = (MoveCommand)(buffer[i + 1] & 0x0F);
+						incomingStepId = (buffer[ii][i + 1] >> 4);
+						incomingCmd = (MoveCommand)(buffer[ii][i + 1] & 0x0F);
 
 						// immediate stop override
 						if(incomingCmd == CMD_STAY)
@@ -167,6 +172,7 @@ void runSokobanSolving2(void)
 						}
 					}
 				}
+			}
 		}
 
 		// read normalized sensors (0 = white, 100 = black)
