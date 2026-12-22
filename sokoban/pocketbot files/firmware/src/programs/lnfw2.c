@@ -82,7 +82,7 @@ void runLNFW()
 	// Pause 1s, then auto-calibrate (place robot over a black line segment before starting)
 	_delay_ms(1000);
 	calibrate();
-
+	_delay_ms(2000);
 	eeprom_read_block(minReadings, (const void*)STORE_MIN_READING_SENSOR_1_ADDR, sizeof(uint16_t) * NUM_LINE_SENSORS);
 	eeprom_read_block(maxReadings, (const void*)STORE_MAX_READING_SENSOR_1_ADDR, sizeof(uint16_t) * NUM_LINE_SENSORS);
 
