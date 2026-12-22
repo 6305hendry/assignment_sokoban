@@ -23,6 +23,7 @@ src/core/main.d src/core/main.o: ../src/core/main.c \
  C:\Users\Hendry\DOCUME~1\_MTCNT~1\INTELL~1\ASSIGN~3\_main\sokoban\POCKET~1\firmware\src/programs/linedebug.h \
  C:\Users\Hendry\DOCUME~1\_MTCNT~1\INTELL~1\ASSIGN~3\_main\sokoban\POCKET~1\firmware\src/programs/irforwarding.h \
  C:\Users\Hendry\DOCUME~1\_MTCNT~1\INTELL~1\ASSIGN~3\_main\sokoban\POCKET~1\firmware\src/programs/visionclient.h \
+ C:\Users\Hendry\DOCUME~1\_MTCNT~1\INTELL~1\ASSIGN~3\_main\sokoban\POCKET~1\firmware\src/programs/sokoban1.h \
  C:\Users\Hendry\DOCUME~1\_MTCNT~1\INTELL~1\ASSIGN~3\_main\sokoban\POCKET~1\firmware\src/irmini/irmini.h \
  C:\Users\Hendry\DOCUME~1\_MTCNT~1\INTELL~1\ASSIGN~3\_main\sokoban\POCKET~1\firmware\src/util/store.h \
  C:\Users\Hendry\DOCUME~1\_MTCNT~1\INTELL~1\ASSIGN~3\_main\sokoban\POCKET~1\firmware\src/util/xabc.h \
@@ -81,6 +82,8 @@ C:\Users\Hendry\DOCUME~1\_MTCNT~1\INTELL~1\ASSIGN~3\_main\sokoban\POCKET~1\firmw
 C:\Users\Hendry\DOCUME~1\_MTCNT~1\INTELL~1\ASSIGN~3\_main\sokoban\POCKET~1\firmware\src/programs/irforwarding.h:
 
 C:\Users\Hendry\DOCUME~1\_MTCNT~1\INTELL~1\ASSIGN~3\_main\sokoban\POCKET~1\firmware\src/programs/visionclient.h:
+
+C:\Users\Hendry\DOCUME~1\_MTCNT~1\INTELL~1\ASSIGN~3\_main\sokoban\POCKET~1\firmware\src/programs/sokoban1.h:
 
 C:\Users\Hendry\DOCUME~1\_MTCNT~1\INTELL~1\ASSIGN~3\_main\sokoban\POCKET~1\firmware\src/irmini/irmini.h:
 

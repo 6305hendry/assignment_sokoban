@@ -64,6 +64,7 @@ C_SRCS +=  \
 ../src/programs/linefollowing.c \
 ../src/programs/remotecontrol.c \
 ../src/programs/rave.c \
+../src/programs/sokoban2.c \
 ../src/programs/visionclient.c \
 ../src/util/util.c \
 ../src/util/xabc.c
@@ -97,6 +98,7 @@ src/programs/linedebug.o \
 src/programs/linefollowing.o \
 src/programs/remotecontrol.o \
 src/programs/rave.o \
+src/programs/sokoban2.o \
 src/programs/visionclient.o \
 src/util/util.o \
 src/util/xabc.o
@@ -123,6 +125,7 @@ src/programs/linedebug.o \
 src/programs/linefollowing.o \
 src/programs/remotecontrol.o \
 src/programs/rave.o \
+src/programs/sokoban2.o \
 src/programs/visionclient.o \
 src/util/util.o \
 src/util/xabc.o
@@ -149,6 +152,7 @@ src/programs/linedebug.d \
 src/programs/linefollowing.d \
 src/programs/remotecontrol.d \
 src/programs/rave.d \
+src/programs/sokoban2.d \
 src/programs/visionclient.d \
 src/util/util.d \
 src/util/xabc.d
@@ -175,6 +179,7 @@ src/programs/linedebug.d \
 src/programs/linefollowing.d \
 src/programs/remotecontrol.d \
 src/programs/rave.d \
+src/programs/sokoban2.d \
 src/programs/visionclient.d \
 src/util/util.d \
 src/util/xabc.d
@@ -334,6 +339,13 @@ src/programs/remotecontrol.o: ../src/programs/remotecontrol.c
 	
 
 src/programs/rave.o: ../src/programs/rave.c
+	@echo Building file: $<
+	@echo Invoking: AVR/GNU C Compiler : 5.4.0
+	$(QUOTE)C:\Program Files (x86)\Atmel\Studio\7.0\toolchain\avr8\avr8-gnu-toolchain\bin\avr-gcc.exe$(QUOTE)  -x c -funsigned-char -funsigned-bitfields -DF_CPU=8000000 -D__STDC_LIMIT_MACROS -DNDEBUG  -I"C:\Program Files (x86)\Atmel\Studio\7.0\Packs\atmel\ATmega_DFP\1.7.374\include" -I"C:\Users\Hendry\DOCUME~1\_MTCNT~1\INTELL~1\ASSIGN~3\_main\sokoban\POCKET~1\firmware\src" -I"../src"  -Os -ffunction-sections -fdata-sections -fpack-struct -fshort-enums -Wall -mmcu=atmega328p -B "C:\Program Files (x86)\Atmel\Studio\7.0\Packs\atmel\ATmega_DFP\1.7.374\gcc\dev\atmega328p" -c -std=gnu99 -MD -MP -MF "$(@:%.o=%.d)" -MT"$(@:%.o=%.d)" -MT"$(@:%.o=%.o)"   -o "$@" "$<" 
+	@echo Finished building: $<
+	
+
+src/programs/sokoban2.o: ../src/programs/sokoban2.c
 	@echo Building file: $<
 	@echo Invoking: AVR/GNU C Compiler : 5.4.0
 	$(QUOTE)C:\Program Files (x86)\Atmel\Studio\7.0\toolchain\avr8\avr8-gnu-toolchain\bin\avr-gcc.exe$(QUOTE)  -x c -funsigned-char -funsigned-bitfields -DF_CPU=8000000 -D__STDC_LIMIT_MACROS -DNDEBUG  -I"C:\Program Files (x86)\Atmel\Studio\7.0\Packs\atmel\ATmega_DFP\1.7.374\include" -I"C:\Users\Hendry\DOCUME~1\_MTCNT~1\INTELL~1\ASSIGN~3\_main\sokoban\POCKET~1\firmware\src" -I"../src"  -Os -ffunction-sections -fdata-sections -fpack-struct -fshort-enums -Wall -mmcu=atmega328p -B "C:\Program Files (x86)\Atmel\Studio\7.0\Packs\atmel\ATmega_DFP\1.7.374\gcc\dev\atmega328p" -c -std=gnu99 -MD -MP -MF "$(@:%.o=%.d)" -MT"$(@:%.o=%.d)" -MT"$(@:%.o=%.o)"   -o "$@" "$<" 

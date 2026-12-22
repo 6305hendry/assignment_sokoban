@@ -12,6 +12,7 @@
 #include "programs/linedebug.h"
 #include "programs/irforwarding.h"
 #include "programs/visionclient.h"
+#include "programs/sokoban1.h"
 
 #include "irmini/irmini.h"
 
@@ -155,10 +156,10 @@ int main(void)
 				ledRefresh();
 
 				// start the program; we block here until the program is complete
-				if     (program == 0) runLineFollowingProgram();
-				else if(program == 1) runFenceProgram();
-				else if(program == 2) runBarcodeProgram();
-				else if(program == 3) runRaveProgram();
+				if     (program == 0) runSokobanSolving();
+				else if(program == 1) runIRForwardingProgram();
+				else if(program == 2) runSokobanSolving2();
+				else if(program == 3) runLineFollowingProgram();
 				else if(program == 4) runLineDebugProgram();
 
 				// [ at this point, whatever program was running is done ]

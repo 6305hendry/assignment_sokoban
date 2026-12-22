@@ -44,6 +44,8 @@ src\programs\remotecontrol.c
 
 src\programs\rave.c
 
+src\programs\sokoban2.c
+
 src\programs\visionclient.c
 
 src\util\util.c
