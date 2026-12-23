@@ -28,6 +28,8 @@ src\programs\lndbg2.c
 
 src\programs\lnfw2.c
 
+src\programs\lnfw21.c
+
 src\programs\sokoban1.c
 
 src\programs\cylon.c

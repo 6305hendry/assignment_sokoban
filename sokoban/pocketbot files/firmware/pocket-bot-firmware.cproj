@@ -210,6 +210,12 @@
     <Compile Include="src\programs\lnfw2.h">
       <SubType>compile</SubType>
     </Compile>
+    <Compile Include="src\programs\lnfw21.c">
+      <SubType>compile</SubType>
+    </Compile>
+    <Compile Include="src\programs\lnfw21.h">
+      <SubType>compile</SubType>
+    </Compile>
     <Compile Include="src\programs\sokoban1.c">
       <SubType>compile</SubType>
     </Compile>
