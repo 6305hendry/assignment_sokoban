@@ -26,7 +26,7 @@
 #define FWD_MAX_SPEED      45    // max PWM on straight edges; lower if robot overshoots lower (...) gap
 #define REV_MAX_SPEED      35    // max PWM in reverse; keep lower than FWD to prevent front-sensor whip
 #define CROSS_TRAVERSE_SPD 24    // slow open-loop PWM when crossing node between lower (...) and upper (...)
-#define TURN_SPEED         25    // PWM for in-place 90-deg spins; keep low to minimize rotational inertia slip
+#define TURN_SPEED         15    // PWM for in-place 90-deg spins; keep low to minimize rotational inertia slip
 
 // PD Controller Gains
 #define P_GAIN_FWD         0.60f // forward proportional steering; increase if slow to center, decrease if wobbling
@@ -35,7 +35,7 @@
 #define D_GAIN_REV         0.50f // reverse derivative damping; keep gentle to avoid tail-whip oscillation
 
 // Timings & Thresholds
-#define TURN_90_TIME_MS    265   // open-loop duration (ms) for exact 90-deg turn at TURN_SPEED (tune on field)
+#define TURN_90_TIME_MS    300   // open-loop duration (ms) for exact 90-deg turn at TURN_SPEED (tune on field)
 #define CMD_PAUSE_MS       150   // brief settle pause (ms) between consecutive moveset commands
 #define PLACE_DEBUG_TIME_MS 3000 // duration (ms) of live sensor LED debug after calibration for robot placement
 #define PLACE_DEBUG_STEP_MS 20   // loop interval (ms) during the 3-second placement debug window

@@ -4199,25 +4199,25 @@ Disassembly of section .text:
     245e:	81 e0       	ldi	r24, 0x01	; 1
     2460:	0e 94 20 0f 	call	0x1e40	; 0x1e40 <traverseCross>
     2464:	ce cf       	rjmp	.-100    	; 0x2402 <runLNFW2+0x1a8>
-    2466:	87 ee       	ldi	r24, 0xE7	; 231
+    2466:	81 ef       	ldi	r24, 0xF1	; 241
     2468:	0e 94 4f 04 	call	0x89e	; 0x89e <motorLeft>
-    246c:	89 e1       	ldi	r24, 0x19	; 25
+    246c:	8f e0       	ldi	r24, 0x0F	; 15
     246e:	0e 94 96 04 	call	0x92c	; 0x92c <motorRight>
-    2472:	9f e3       	ldi	r25, 0x3F	; 63
-    2474:	a8 e7       	ldi	r26, 0x78	; 120
-    2476:	b6 e0       	ldi	r27, 0x06	; 6
+    2472:	9f ef       	ldi	r25, 0xFF	; 255
+    2474:	a2 e5       	ldi	r26, 0x52	; 82
+    2476:	b7 e0       	ldi	r27, 0x07	; 7
     2478:	91 50       	subi	r25, 0x01	; 1
     247a:	a0 40       	sbci	r26, 0x00	; 0
     247c:	b0 40       	sbci	r27, 0x00	; 0
     247e:	e1 f7       	brne	.-8      	; 0x2478 <runLNFW2+0x21e>
     2480:	0d c0       	rjmp	.+26     	; 0x249c <runLNFW2+0x242>
-    2482:	89 e1       	ldi	r24, 0x19	; 25
+    2482:	8f e0       	ldi	r24, 0x0F	; 15
     2484:	0e 94 4f 04 	call	0x89e	; 0x89e <motorLeft>
-    2488:	87 ee       	ldi	r24, 0xE7	; 231
+    2488:	81 ef       	ldi	r24, 0xF1	; 241
     248a:	0e 94 96 04 	call	0x92c	; 0x92c <motorRight>
-    248e:	2f e3       	ldi	r18, 0x3F	; 63
-    2490:	88 e7       	ldi	r24, 0x78	; 120
-    2492:	96 e0       	ldi	r25, 0x06	; 6
+    248e:	2f ef       	ldi	r18, 0xFF	; 255
+    2490:	82 e5       	ldi	r24, 0x52	; 82
+    2492:	97 e0       	ldi	r25, 0x07	; 7
     2494:	21 50       	subi	r18, 0x01	; 1
     2496:	80 40       	sbci	r24, 0x00	; 0
     2498:	90 40       	sbci	r25, 0x00	; 0
