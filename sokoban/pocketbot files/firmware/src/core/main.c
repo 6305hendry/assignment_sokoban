@@ -17,6 +17,8 @@
 #include "programs/lnfw2.h"
 #include "programs/lndbg2.h"
 #include "programs/lnfw21.h"
+#include "programs/lnfw3.h"
+
 
 #include "irmini/irmini.h"
 
@@ -164,7 +166,7 @@ int main(void)
 				else if(program == 1) runLNFW();
 				else if(program == 2) runLNFW2();
 				else if(program == 3) runLineFollowingProgram();
-				else if(program == 4) runLineDebugProgram();
+				else if(program == 4) runLNFW3();
 
 				// [ at this point, whatever program was running is done ]
 

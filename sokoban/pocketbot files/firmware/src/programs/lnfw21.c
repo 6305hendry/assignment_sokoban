@@ -23,19 +23,19 @@
 // - - - TUNABLE PARAMETERS - - - //
 
 // Speeds (PWM: 0 to 100)
-#define FWD_MAX_SPEED      45    // max PWM on straight edges; lower if robot overshoots lower (...) gap
-#define REV_MAX_SPEED      35    // max PWM in reverse; keep lower than FWD to prevent front-sensor whip
-#define CROSS_TRAVERSE_SPD 24    // slow open-loop PWM when crossing node between lower (...) and upper (...)
+#define FWD_MAX_SPEED      30    // max PWM on straight edges; lower if robot overshoots lower (...) gap
+#define REV_MAX_SPEED      30    // max PWM in reverse; keep lower than FWD to prevent front-sensor whip
+#define CROSS_TRAVERSE_SPD 20    // slow open-loop PWM when crossing node between lower (...) and upper (...)
 #define TURN_SPEED         25    // PWM for in-place 90-deg spins; keep low to minimize rotational inertia slip
 
 // PD Controller Gains
-#define P_GAIN_FWD         0.60f // forward proportional steering; increase if slow to center, decrease if wobbling
-#define D_GAIN_FWD         0.90f // forward derivative damping; increase to stop overshoot, decrease if motors twitch
+#define P_GAIN_FWD         0.80f // forward proportional steering; increase if slow to center, decrease if wobbling
+#define D_GAIN_FWD         1.10f // forward derivative damping; increase to stop overshoot, decrease if motors twitch
 #define P_GAIN_REV         0.35f // reverse proportional steering (~55% of FWD due to front-mounted sensor geometry)
 #define D_GAIN_REV         0.50f // reverse derivative damping; keep gentle to avoid tail-whip oscillation
 
 // Timings & Thresholds
-#define TURN_90_TIME_MS    2000   // open-loop duration (ms) for exact 90-deg turn at TURN_SPEED (tune on field)
+#define TURN_90_TIME_MS    1000   // open-loop duration (ms) for exact 90-deg turn at TURN_SPEED (tune on field)
 #define CMD_PAUSE_MS       150   // brief settle pause (ms) between consecutive moveset commands
 #define PLACE_DEBUG_TIME_MS 3000 // duration (ms) of live sensor LED debug after calibration for robot placement
 #define PLACE_DEBUG_STEP_MS 20   // loop interval (ms) during the 3-second placement debug window
@@ -45,8 +45,8 @@
 // Calibration & LED Constants
 #define NUM_CALIBRATION_STEPS     5     // sensor samples per LED step during calibration sweep
 #define CALIBRATION_SPEED         20    // spin PWM during edge calibration
-#define CALIBRATION_STEP_DELAY_MS 8     // delay (ms) per sample step; tunes calibration sweep angle (~90 deg)
-#define LED_RUN_BRIGHTNESS        255   // LED intensity (0-255) when sensor detects line during run
+#define CALIBRATION_STEP_DELAY_MS 7     // delay (ms) per sample step; tunes calibration sweep angle (~90 deg)
+#define LED_RUN_BRIGHTNESS        100   // LED intensity (0-255) when sensor detects line during run
 #define LED_DEBUG_BRIGHTNESS      100   // LED intensity (0-255) during 3s linedebug placement window
 
 // - - - MOVESET SEQUENCE IDs - - - //
