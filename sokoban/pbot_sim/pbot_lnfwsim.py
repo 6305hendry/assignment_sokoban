@@ -9,7 +9,7 @@ import numpy as np
 class PocketBotGridSim:
     def __init__(self, root):
         self.root = root
-        self.root.title("PocketBot 2D Grid & Line-Following Simulator")
+        self.root.title("PocketBot 2D Grid Simulator (runLNFW2 Grid-Agnostic Logic)")
 
         self.script_dir = os.path.dirname(os.path.abspath(__file__))
         self.running = False
@@ -24,7 +24,7 @@ class PocketBotGridSim:
             "max_row": 4,
             "edge_len": 220.0,
             "line_width": 20.0,
-            "gap_dist": 52.0,
+            "gap_dist": 35.0,
             "gap_width": 22.0,
 
             # Robot physical dimensions (mm)
@@ -35,7 +35,7 @@ class PocketBotGridSim:
             "wheel_diam": 15.0,
             "sensor_from_front": 2.0,
             "sensor_side_offset": 12.0,
-            "driven_config": "FR_RL",   # Diagonal driven: Front-Right & Rear-Left
+            "driven_config": "FR_RL",
             "max_motor_rpm": 260.0,
             "deadband": 10.0,
             "mismatch": 0.96,
@@ -44,19 +44,22 @@ class PocketBotGridSim:
             "init_x": 0,
             "init_y": 0,
             "init_dir": 1,              # 0:E (+X), 1:N (+Y), 2:W (-X), 3:S (-Y)
+            "nudge_step_mm": 2.0,       # step size (mm) for manual fine-tune positioning
             "sequence": "1, 3, 1, 2, 4, 0",
 
-            # PD gains, speeds, and delays
+            # runLNFW2 PD gains, speeds, and timings
             "p_fwd": 0.60,
             "d_fwd": 0.90,
             "p_rev": 0.35,
             "d_rev": 0.50,
-            "max_speed": 45.0,
-            "rev_speed": 35.0,
+            "fwd_max_speed": 45.0,
+            "rev_max_speed": 35.0,
+            "cross_traverse_spd": 24.0,
             "turn_speed": 25.0,
-            "blind_turn_ms": 220.0,
-            "nudge_ms": 140.0,
-            "turn_settle_ms": 80.0,
+            "turn_90_time_ms": 265.0,
+            "cmd_pause_ms": 150.0,
+            "min_line_threshold": 45.0,
+            "gap_debounce_count": 3,
         }
 
         self.entries = {}
@@ -78,10 +81,10 @@ class PocketBotGridSim:
         self.canvas.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
 
         # Right Scrollable Panel
-        right_outer = ttk.Frame(main_frame, width=390)
+        right_outer = ttk.Frame(main_frame, width=395)
         right_outer.pack(side=tk.RIGHT, fill=tk.Y, padx=(8, 0))
 
-        ctrl_canvas = tk.Canvas(right_outer, width=370)
+        ctrl_canvas = tk.Canvas(right_outer, width=375)
         scrollbar = ttk.Scrollbar(right_outer, orient="vertical", command=ctrl_canvas.yview)
         self.ctrl_frame = ttk.Frame(ctrl_canvas)
 
@@ -95,7 +98,6 @@ class PocketBotGridSim:
         ctrl_canvas.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
         scrollbar.pack(side=tk.RIGHT, fill=tk.Y)
 
-        # Mousewheel scrolling
         ctrl_canvas.bind_all(
             "<MouseWheel>",
             lambda e: ctrl_canvas.yview_scroll(int(-1 * (e.delta / 120)), "units"),
@@ -123,8 +125,32 @@ class PocketBotGridSim:
         # Status Bar
         self.status_var = tk.StringVar(value="Ready")
         ttk.Label(
-            self.ctrl_frame, textvariable=self.status_var, foreground="#0055aa", wraplength=350
+            self.ctrl_frame, textvariable=self.status_var, foreground="#0055aa", wraplength=355
         ).pack(fill=tk.X, pady=4)
+
+        # Fine-Tune Robot Positioning Panel (X, Y, Yaw)
+        tune_box = ttk.LabelFrame(self.ctrl_frame, text="Fine-Tune Robot Position (X, Y, Angle)", padding=6)
+        tune_box.pack(fill=tk.X, pady=4)
+
+        step_row = ttk.Frame(tune_box)
+        step_row.pack(fill=tk.X, pady=2)
+        ttk.Label(step_row, text="Nudge Step (mm):", width=20).pack(side=tk.LEFT)
+        ent_step = ttk.Entry(step_row, width=10)
+        ent_step.insert(0, str(self.params["nudge_step_mm"]))
+        ent_step.pack(side=tk.LEFT, padx=4)
+        self.entries["nudge_step_mm"] = ent_step
+
+        self.pose_var = tk.StringVar(value="X=0.0, Y=0.0 mm | 90.0 deg")
+        ttk.Label(tune_box, textvariable=self.pose_var, foreground="#1e3a8a").pack(fill=tk.X, pady=2)
+
+        pad_frame = ttk.Frame(tune_box)
+        pad_frame.pack(pady=2)
+        ttk.Button(pad_frame, text="CCW +2°", width=9, command=lambda: self.nudge_pose(0, 0, 2.0)).grid(row=0, column=0, padx=2, pady=2)
+        ttk.Button(pad_frame, text="Y + (Up)", width=9, command=lambda: self.nudge_pose(0, 1, 0)).grid(row=0, column=1, padx=2, pady=2)
+        ttk.Button(pad_frame, text="CW -2°", width=9, command=lambda: self.nudge_pose(0, 0, -2.0)).grid(row=0, column=2, padx=2, pady=2)
+        ttk.Button(pad_frame, text="X - (Left)", width=9, command=lambda: self.nudge_pose(-1, 0, 0)).grid(row=1, column=0, padx=2, pady=2)
+        ttk.Button(pad_frame, text="Y - (Down)", width=9, command=lambda: self.nudge_pose(0, -1, 0)).grid(row=1, column=1, padx=2, pady=2)
+        ttk.Button(pad_frame, text="X + (Right)", width=9, command=lambda: self.nudge_pose(1, 0, 0)).grid(row=1, column=2, padx=2, pady=2)
 
         # Helper to build grouped typebox sections
         def add_group(title, fields):
@@ -140,23 +166,25 @@ class PocketBotGridSim:
                 self.entries[key] = ent
 
         add_group("Initial Pose & Sequence", [
-            ("init_x", "Init X (0..MAX_COL)"),
-            ("init_y", "Init Y (0..MAX_ROW)"),
+            ("init_x", "Init Grid X (0..MAX_COL)"),
+            ("init_y", "Init Grid Y (0..MAX_ROW)"),
             ("init_dir", "Init Dir (0:E,1:N,2:W,3:S)"),
-            ("sequence", "Sequence IDs"),
+            ("sequence", "Sequence IDs (0..7)"),
         ])
 
-        add_group("PD Gains, Speeds & Delays", [
+        add_group("runLNFW2 Gains, Speeds & Timings", [
             ("p_fwd", "P_GAIN_FWD"),
             ("d_fwd", "D_GAIN_FWD"),
             ("p_rev", "P_GAIN_REV"),
             ("d_rev", "D_GAIN_REV"),
-            ("max_speed", "MAX_SPEED (PWM)"),
-            ("rev_speed", "REV_MAX_SPEED (PWM)"),
+            ("fwd_max_speed", "FWD_MAX_SPEED (PWM)"),
+            ("rev_max_speed", "REV_MAX_SPEED (PWM)"),
+            ("cross_traverse_spd", "CROSS_TRAVERSE_SPD"),
             ("turn_speed", "TURN_SPEED (PWM)"),
-            ("blind_turn_ms", "BLIND_TURN_MS (ms)"),
-            ("nudge_ms", "BOUNDARY_NUDGE_MS (ms)"),
-            ("turn_settle_ms", "TURN_SETTLE_MS (ms)"),
+            ("turn_90_time_ms", "TURN_90_TIME_MS (ms)"),
+            ("cmd_pause_ms", "CMD_PAUSE_MS (ms)"),
+            ("min_line_threshold", "MIN_LINE_THRESHOLD"),
+            ("gap_debounce_count", "GAP_DEBOUNCE_COUNT"),
         ])
 
         add_group("Robot Dimensions & Drive Config", [
@@ -183,10 +211,30 @@ class PocketBotGridSim:
         ])
 
     # ------------------------------------------------------------------
-    # JSON Save / Load & Entry Parsing
+    # Fine-Tune Positioning & JSON Save / Load
     # ------------------------------------------------------------------
+    def nudge_pose(self, dx_sign, dy_sign, d_deg):
+        try:
+            step = float(self.entries["nudge_step_mm"].get().strip())
+        except ValueError:
+            step = self.params["nudge_step_mm"]
+        self.params["nudge_step_mm"] = step
+
+        self.x += dx_sign * step
+        self.y += dy_sign * step
+        self.theta = (self.theta + math.radians(d_deg)) % (2.0 * math.pi)
+        self.trail = [(self.x, self.y)]
+        self.read_sensors(add_noise=False)
+        self._update_pose_label()
+        self.draw()
+
+    def _update_pose_label(self):
+        deg = math.degrees(self.theta) % 360.0
+        s_str = "".join("o" if v >= self.params["min_line_threshold"] else "." for v in self.sensors)
+        self.pose_var.set(f"X={self.x:.1f}, Y={self.y:.1f} mm | {deg:.1f}° | Sensors: {s_str}")
+
     def _read_entries(self):
-        int_keys = {"max_col", "max_row", "init_x", "init_y", "init_dir"}
+        int_keys = {"max_col", "max_row", "init_x", "init_y", "init_dir", "gap_debounce_count"}
         str_keys = {"sequence", "driven_config"}
         for k, ent in self.entries.items():
             raw = ent.get().strip()
@@ -243,10 +291,6 @@ class PocketBotGridSim:
     # Geometry Helpers & Simulation Reset
     # ------------------------------------------------------------------
     def _kinematic_offsets(self):
-        """
-        Effective kinematic center sits halfway between Axle 1 and Axle 2.
-        Returns (center_from_back, sensor_ahead_of_center, effective_track_width).
-        """
         center_from_back = 0.5 * (
             self.params["axle1_from_back"] + self.params["axle2_from_back"]
         )
@@ -276,14 +320,14 @@ class PocketBotGridSim:
         except ValueError:
             self.seq = [0]
 
-        self.cur_x = max(0, min(self.params["max_col"], self.params["init_x"]))
-        self.cur_y = max(0, min(self.params["max_row"], self.params["init_y"]))
-        self.cur_dir = self.params["init_dir"] % 4
+        gx = max(0, min(self.params["max_col"], self.params["init_x"]))
+        gy = max(0, min(self.params["max_row"], self.params["init_y"]))
+        gdir = self.params["init_dir"] % 4
 
-        # Place effective kinematic center on (cur_x, cur_y)
-        self.x = self.cur_x * self.params["edge_len"]
-        self.y = self.cur_y * self.params["edge_len"]
-        self.theta = self.cur_dir * (math.pi / 2.0)
+        # Place effective kinematic center on node (gx, gy) so front sensors land in upper (...)
+        self.x = gx * self.params["edge_len"]
+        self.y = gy * self.params["edge_len"]
+        self.theta = gdir * (math.pi / 2.0)
 
         self.seq_idx = 0
         self.substate = "INIT_CMD"
@@ -297,7 +341,8 @@ class PocketBotGridSim:
         self.sim_time = 0.0
 
         self.read_sensors(add_noise=False)
-        self.status_var.set(f"Ready at ({self.cur_x}, {self.cur_y}) dir={self.cur_dir}")
+        self._update_pose_label()
+        self.status_var.set("Ready (verify Sensors: ... or fine-tune X/Y before Start)")
         self.draw()
 
     def toggle_run(self):
@@ -348,7 +393,7 @@ class PocketBotGridSim:
 
         lat_offset = self.params["sensor_side_offset"]
         vals = []
-        for lat in [lat_offset, 0.0, -lat_offset]:  # Left (+lat), Center (0), Right (-lat)
+        for lat in [lat_offset, 0.0, -lat_offset]:
             sx = fx - lat * sin_t
             sy = fy + lat * cos_t
             noise = np.random.normal(0.0, 1.5) if add_noise else 0.0
@@ -358,39 +403,28 @@ class PocketBotGridSim:
         return vals
 
     # ------------------------------------------------------------------
-    # State-Machine & PD Controller (Matches C Firmware)
+    # Grid-Agnostic State Machine (Matches runLNFW2)
     # ------------------------------------------------------------------
-    def has_branch(self, x, y, d):
-        if d == 0 and x >= self.params["max_col"]:
-            return False
-        if d == 2 and x <= 0:
-            return False
-        if d == 1 and y >= self.params["max_row"]:
-            return False
-        if d == 3 and y <= 0:
-            return False
-        return True
-
     def is_white_gap(self):
-        return all(s < 45.0 for s in self.sensors)
+        thresh = self.params["min_line_threshold"]
+        return all(s < thresh for s in self.sensors)
 
     def is_white_debounced(self):
         if self.is_white_gap():
             self.gap_counter += 1
         else:
             self.gap_counter = 0
-        return self.gap_counter >= 3
+        return self.gap_counter >= self.params["gap_debounce_count"]
 
-    def is_cross_bar(self):
-        return self.sensors[0] >= 45.0 or self.sensors[2] >= 45.0
-
-    def is_center_line(self):
-        return self.sensors[1] >= 45.0
+    def has_line_detected(self):
+        thresh = self.params["min_line_threshold"]
+        return any(s >= thresh for s in self.sensors)
 
     def follow_pd(self, dir_sign, speed_limit):
         s = self.sensors
+        thresh = self.params["min_line_threshold"]
         line_sum = sum(s)
-        line_on = any(v >= 45.0 for v in s)
+        line_on = any(v >= thresh for v in s)
 
         if line_sum > 0 and line_on:
             line_pos = (s[0] * 0.0 + s[1] * 100.0 + s[2] * 200.0) / line_sum
@@ -409,13 +443,9 @@ class PocketBotGridSim:
         steer_sign = -1.0 if dir_sign < 0 else 1.0
 
         diff = steer_sign * (error * p_gain + deriv * d_gain)
-        if dir_sign == 0:
-            self.pwm_left = float(np.clip(diff, -speed_limit, speed_limit))
-            self.pwm_right = float(np.clip(-diff, -speed_limit, speed_limit))
-        else:
-            base = speed_limit - abs(diff)
-            self.pwm_left = float(np.clip(dir_sign * base + diff, -speed_limit, speed_limit))
-            self.pwm_right = float(np.clip(dir_sign * base - diff, -speed_limit, speed_limit))
+        base = speed_limit - abs(diff)
+        self.pwm_left = float(np.clip(dir_sign * base + diff, -speed_limit, speed_limit))
+        self.pwm_right = float(np.clip(dir_sign * base - diff, -speed_limit, speed_limit))
 
     def step_controller(self):
         self.read_sensors(add_noise=True)
@@ -424,12 +454,13 @@ class PocketBotGridSim:
             self.pwm_left = 0.0
             self.pwm_right = 0.0
             self.running = False
-            self.status_var.set(f"Finished at ({self.cur_x}, {self.cur_y}) dir={self.cur_dir}")
+            self.status_var.set("Sequence Finished")
             return
 
         cmd = self.seq[self.seq_idx]
-        spd = self.params["max_speed"]
-        rev_spd = self.params["rev_speed"]
+        fwd_spd = self.params["fwd_max_speed"]
+        rev_spd = self.params["rev_max_speed"]
+        cross_spd = self.params["cross_traverse_spd"]
         turn_spd = self.params["turn_speed"]
 
         if self.substate == "INIT_CMD":
@@ -438,12 +469,16 @@ class PocketBotGridSim:
             self.state_timer = 0.0
             if cmd == 0:
                 self.substate = "STAY"
-            elif cmd in (1, 5, 6):
-                self.substate = "PS2_CROSS_BAR" if cmd == 6 else "FWD_LEAVE_1"
+            elif cmd in (1, 5):
+                self.substate = "EDGE_ENTER_LINE"
             elif cmd in (2, 3):
-                self.substate = "TURN_BLIND"
-            elif cmd in (4, 7):
-                self.substate = "REV_LEAVE_5" if cmd == 7 else "REV_CROSS_BAR"
+                self.substate = "TURN_OPEN_LOOP"
+            elif cmd == 4:
+                self.substate = "CROSS_ENTER_LINE"
+            elif cmd == 6:
+                self.substate = "CROSS_ENTER_LINE"
+            elif cmd == 7:
+                self.substate = "EDGE_ENTER_LINE"
             else:
                 self._finish_cmd()
 
@@ -453,142 +488,71 @@ class PocketBotGridSim:
             if self.state_timer >= 1.0:
                 self._finish_cmd()
 
-        # --- FORWARD / PUSH STATES ---
-        elif self.substate == "PS2_CROSS_BAR":
-            self.follow_pd(1, spd)
-            if self.is_cross_bar():
-                self.substate = "PS2_EXIT_BAR"
-        elif self.substate == "PS2_EXIT_BAR":
-            self.pwm_left = self.pwm_right = spd
-            if not self.is_cross_bar():
-                self.substate = "FWD_LEAVE_1"
-        elif self.substate == "FWD_LEAVE_1":
-            self.follow_pd(1, spd)
-            if self.is_white_debounced():
-                self.substate = "FWD_GAP_2"
-        elif self.substate == "FWD_GAP_2":
-            self.pwm_left = self.pwm_right = spd
-            if self.is_center_line():
+        # --- EDGE FOLLOWING PHASE: (...) -> (.o.) -> (...) ---
+        elif self.substate == "EDGE_ENTER_LINE":
+            dir_sign = -1 if cmd == 7 else 1
+            spd = rev_spd if cmd == 7 else fwd_spd
+            self.pwm_left = self.pwm_right = dir_sign * spd
+            if self.has_line_detected():
                 self.gap_counter = 0
-                self.substate = "FWD_EDGE_3"
-        elif self.substate == "FWD_EDGE_3":
-            self.follow_pd(1, spd)
+                self.substate = "EDGE_FOLLOW_TO_GAP"
+
+        elif self.substate == "EDGE_FOLLOW_TO_GAP":
+            dir_sign = -1 if cmd in (4, 7) else 1
+            spd = rev_spd if cmd in (4, 7) else fwd_spd
+            self.follow_pd(dir_sign, spd)
             if self.is_white_debounced():
-                self.substate = "FWD_GAP_4"
-        elif self.substate == "FWD_GAP_4":
-            self.pwm_left = self.pwm_right = spd
-            if self.is_center_line():
-                if cmd in (5, 6):
-                    self._step_coords(1)
+                if cmd in (1, 6):
+                    self.substate = "CROSS_ENTER_LINE"
+                else:
+                    # cmd 4, 5, 7 finish right at this (...) gap
                     self._finish_cmd()
-                else:
-                    self.substate = "FWD_ENTRY_5"
-        elif self.substate == "FWD_ENTRY_5":
-            self.follow_pd(1, spd)
-            if self.is_cross_bar():
-                self.substate = "FWD_BAR_6"
-        elif self.substate == "FWD_BAR_6":
-            self.pwm_left = self.pwm_right = spd
-            if not self.is_cross_bar():
-                self._step_coords(1)
-                if self.has_branch(self.cur_x, self.cur_y, self.cur_dir):
-                    self.substate = "FWD_CENTER_7"
-                else:
-                    self.state_timer = 0.0
-                    self.substate = "FWD_NUDGE_7"
-        elif self.substate == "FWD_CENTER_7":
-            self.pwm_left = self.pwm_right = spd
-            if self.is_center_line():
-                self._finish_cmd()
-        elif self.substate == "FWD_NUDGE_7":
-            self.pwm_left = self.pwm_right = spd
-            self.state_timer += self.dt
-            if self.state_timer >= (self.params["nudge_ms"] / 1000.0):
-                self._finish_cmd()
 
-        # --- REVERSE STATES ---
-        elif self.substate == "REV_CROSS_BAR":
-            self.pwm_left = self.pwm_right = -rev_spd
-            if self.is_cross_bar():
-                self.substate = "REV_EXIT_BAR"
-        elif self.substate == "REV_EXIT_BAR":
-            self.pwm_left = self.pwm_right = -rev_spd
-            if not self.is_cross_bar():
+        # --- CROSS TRAVERSAL PHASE: (...) -> cross -> (...) ---
+        elif self.substate == "CROSS_ENTER_LINE":
+            dir_sign = -1 if cmd == 4 else 1
+            self.pwm_left = self.pwm_right = dir_sign * cross_spd
+            if self.has_line_detected():
                 self.gap_counter = 0
-                self.substate = "REV_LEAVE_5"
-        elif self.substate == "REV_LEAVE_5":
-            self.follow_pd(-1, rev_spd)
-            if self.is_white_debounced():
-                self.substate = "REV_GAP_4"
-        elif self.substate == "REV_GAP_4":
-            self.pwm_left = self.pwm_right = -rev_spd
-            if self.is_center_line():
-                self.gap_counter = 0
-                self.substate = "REV_EDGE_3"
-        elif self.substate == "REV_EDGE_3":
-            self.follow_pd(-1, rev_spd)
-            if self.is_white_debounced():
-                self.substate = "REV_GAP_2"
-        elif self.substate == "REV_GAP_2":
-            self.pwm_left = self.pwm_right = -rev_spd
-            if self.is_center_line():
-                self._step_coords(-1)
-                self._finish_cmd()
+                self.substate = "CROSS_EXIT_TO_GAP"
 
-        # --- TURN STATES ---
-        elif self.substate == "TURN_BLIND":
-            t_dir = 1.0 if cmd == 2 else -1.0  # +1 CCW, -1 CW
-            self.pwm_left = -t_dir * turn_spd
-            self.pwm_right = t_dir * turn_spd
-            self.state_timer += self.dt
-            if self.state_timer >= (self.params["blind_turn_ms"] / 1000.0):
-                target_dir = (self.cur_dir + (1 if cmd == 2 else 3)) % 4
-                if self.has_branch(self.cur_x, self.cur_y, target_dir):
-                    self.substate = "TURN_CATCH"
+        elif self.substate == "CROSS_EXIT_TO_GAP":
+            dir_sign = -1 if cmd == 4 else 1
+            self.pwm_left = self.pwm_right = dir_sign * cross_spd
+            if self.is_white_debounced():
+                if cmd in (4, 6):
+                    self.substate = "EDGE_ENTER_LINE"
                 else:
-                    self.state_timer = 0.0
-                    self.substate = "TURN_EXTRA_BLIND"
-        elif self.substate == "TURN_CATCH":
-            t_dir = 1.0 if cmd == 2 else -1.0
-            self.pwm_left = -t_dir * turn_spd
-            self.pwm_right = t_dir * turn_spd
-            if self.is_center_line():
-                self.cur_dir = (self.cur_dir + (1 if cmd == 2 else 3)) % 4
-                self.state_timer = 0.0
-                self.substate = "TURN_SETTLE"
-        elif self.substate == "TURN_EXTRA_BLIND":
+                    # cmd 1 finishes at upper (...) past the cross
+                    self._finish_cmd()
+
+        # --- OPEN-LOOP 90-DEG TURN (cmd 2 = CCW, cmd 3 = CW) ---
+        elif self.substate == "TURN_OPEN_LOOP":
             t_dir = 1.0 if cmd == 2 else -1.0
             self.pwm_left = -t_dir * turn_spd
             self.pwm_right = t_dir * turn_spd
             self.state_timer += self.dt
-            if self.state_timer >= (self.params["blind_turn_ms"] * 0.25 / 1000.0):
-                self.cur_dir = (self.cur_dir + (1 if cmd == 2 else 3)) % 4
+            if self.state_timer >= (self.params["turn_90_time_ms"] / 1000.0):
                 self._finish_cmd()
-        elif self.substate == "TURN_SETTLE":
-            self.follow_pd(0, 15.0)
+
+        # --- COMMAND PAUSE ---
+        elif self.substate == "CMD_PAUSE":
+            self.pwm_left = self.pwm_right = 0.0
             self.state_timer += self.dt
-            if self.state_timer >= (self.params["turn_settle_ms"] / 1000.0):
-                self._finish_cmd()
+            if self.state_timer >= (self.params["cmd_pause_ms"] / 1000.0):
+                self.seq_idx += 1
+                self.substate = "INIT_CMD"
 
-        self.status_var.set(
-            f"Step {self.seq_idx}/{len(self.seq)} (cmd={cmd}) | {self.substate} | "
-            f"Grid=({self.cur_x},{self.cur_y}) dir={self.cur_dir}"
-        )
-
-    def _step_coords(self, sign):
-        dx = 1 if self.cur_dir == 0 else (-1 if self.cur_dir == 2 else 0)
-        dy = 1 if self.cur_dir == 1 else (-1 if self.cur_dir == 3 else 0)
-        self.cur_x = max(0, min(self.params["max_col"], self.cur_x + sign * dx))
-        self.cur_y = max(0, min(self.params["max_row"], self.cur_y + sign * dy))
+        self.status_var.set(f"Step {self.seq_idx}/{len(self.seq)} (cmd={cmd}) | {self.substate}")
 
     def _finish_cmd(self):
         self.pwm_left = 0.0
         self.pwm_right = 0.0
-        self.seq_idx += 1
-        self.substate = "INIT_CMD"
+        self.state_timer = 0.0
+        self.substate = "CMD_PAUSE"
 
     # ------------------------------------------------------------------
-    # Differential-Drive Kinematics (Wheel Diameter & RPM)
+    # Differential-Drive Kinematics
     # ------------------------------------------------------------------
     def step_physics(self):
         _, _, track_w = self._kinematic_offsets()
@@ -616,7 +580,7 @@ class PocketBotGridSim:
             self.trail.append((self.x, self.y))
 
     # ------------------------------------------------------------------
-    # Rendering (Complete Grid Corners, 46x39mm Chassis, Wheels, Sensors)
+    # Rendering
     # ------------------------------------------------------------------
     def draw(self):
         self.canvas.delete("all")
@@ -632,7 +596,7 @@ class PocketBotGridSim:
         lw_px = max(2, lw * scale)
         half_lw = lw / 2.0
 
-        # 1. Draw vertical and horizontal grid edges
+        # 1. Grid lines
         for c in range(self.params["max_col"] + 1):
             x0, y0 = to_px(c * L, 0)
             x1, y1 = to_px(c * L, self.params["max_row"] * L)
@@ -643,7 +607,7 @@ class PocketBotGridSim:
             x1, y1 = to_px(self.params["max_col"] * L, r * L)
             self.canvas.create_line(x0, y0, x1, y1, fill="#222222", width=lw_px)
 
-        # 2. Draw thickness x thickness black squares at every node so outer corners are complete
+        # 2. Complete corner squares
         for c in range(self.params["max_col"] + 1):
             for r in range(self.params["max_row"] + 1):
                 nx, ny = c * L, r * L
@@ -651,7 +615,7 @@ class PocketBotGridSim:
                 sx1, sy1 = to_px(nx + half_lw, ny - half_lw)
                 self.canvas.create_rectangle(sx0, sy0, sx1, sy1, fill="#222222", outline="")
 
-        # 3. Draw white gaps around every node
+        # 3. White gaps around every node
         g_start = self.params["gap_dist"]
         g_end = g_start + self.params["gap_width"]
         for c in range(self.params["max_col"] + 1):
@@ -662,12 +626,12 @@ class PocketBotGridSim:
                     gx1, gy1 = to_px(nx + dx * g_end, ny + dy * g_end)
                     self.canvas.create_line(gx0, gy0, gx1, gy1, fill="#f4f4f4", width=lw_px + 2)
 
-        # 4. Draw robot path trail
+        # 4. Path trail
         if len(self.trail) > 1:
             pts = [coord for p in self.trail for coord in to_px(p[0], p[1])]
             self.canvas.create_line(*pts, fill="#3b82f6", width=2)
 
-        # 5. Draw rectangular chassis (46mm x 39mm) around effective kinematic center
+        # 5. Rectangular chassis (46 x 39 mm)
         center_from_back, sensor_ahead, _ = self._kinematic_offsets()
         front_dist = self.params["body_len"] - center_from_back
         back_dist = -center_from_back
@@ -691,12 +655,11 @@ class PocketBotGridSim:
         poly_pts = [c for lx, ly in corners_local for c in to_px(*local_to_world(lx, ly))]
         self.canvas.create_polygon(*poly_pts, fill="#dbeafe", outline="#1d4ed8", width=2)
 
-        # Front bumper highlight line
         f0 = to_px(*local_to_world(front_dist, half_w))
         f1 = to_px(*local_to_world(front_dist, -half_w))
         self.canvas.create_line(*f0, *f1, fill="#ef4444", width=3)
 
-        # 6. Draw 4 wheels (highlight driven diagonal pair in dark blue, passive in gray)
+        # 6. Wheels
         ax1_x = self.params["axle1_from_back"] - center_from_back
         ax2_x = self.params["axle2_from_back"] - center_from_back
         w_half_len = self.params["wheel_diam"] / 2.0
@@ -718,11 +681,12 @@ class PocketBotGridSim:
                 width=max(3, int(3.5 * scale)),
             )
 
-        # 7. Draw 3 front sensors (green = on line >= 45, gray = off)
+        # 7. Front sensors
         lat_off = self.params["sensor_side_offset"]
+        thresh = self.params["min_line_threshold"]
         for idx, lat in enumerate([lat_off, 0.0, -lat_off]):
             sx, sy = to_px(*local_to_world(sensor_ahead, lat))
-            color = "#22c55e" if self.sensors[idx] >= 45.0 else "#9ca3af"
+            color = "#22c55e" if self.sensors[idx] >= thresh else "#9ca3af"
             self.canvas.create_oval(sx - 4, sy - 4, sx + 4, sy + 4, fill=color, outline="#111111")
 
     def _loop(self):
@@ -732,6 +696,7 @@ class PocketBotGridSim:
             if self.running:
                 self.step_controller()
                 self.step_physics()
+        self._update_pose_label()
         self.draw()
         self.root.after(20, self._loop)
 
