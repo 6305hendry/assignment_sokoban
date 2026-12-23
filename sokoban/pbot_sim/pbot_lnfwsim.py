@@ -9,7 +9,7 @@ import numpy as np
 class PocketBotGridSim:
     def __init__(self, root):
         self.root = root
-        self.root.title("PocketBot 2D Grid Simulator (runLNFW2 Grid-Agnostic Logic)")
+        self.root.title("PocketBot 2D Grid Simulator (runLNFW2 Fixed)")
 
         self.script_dir = os.path.dirname(os.path.abspath(__file__))
         self.running = False
@@ -17,7 +17,7 @@ class PocketBotGridSim:
         self.sim_time = 0.0
         self.trail = []
 
-        # Default parameters (all editable in UI & saved/loaded via JSON)
+        # Default parameters
         self.params = {
             # Grid geometry (mm)
             "max_col": 4,
@@ -44,19 +44,20 @@ class PocketBotGridSim:
             "init_x": 0,
             "init_y": 0,
             "init_dir": 1,              # 0:E (+X), 1:N (+Y), 2:W (-X), 3:S (-Y)
-            "nudge_step_mm": 2.0,       # step size (mm) for manual fine-tune positioning
-            "sequence": "1, 3, 1, 2, 4, 0",
+            "nudge_step_mm": 2.0,
+            "sequence": "3, 1, 2, 1",
 
             # runLNFW2 PD gains, speeds, and timings
-            "p_fwd": 0.60,
-            "d_fwd": 0.90,
-            "p_rev": 0.35,
-            "d_rev": 0.50,
-            "fwd_max_speed": 45.0,
-            "rev_max_speed": 35.0,
+            "p_fwd": 0.80,
+            "d_fwd": 1.10,
+            "p_rev": 0.45,
+            "d_rev": 0.65,
+            "fwd_max_speed": 35.0,
+            "rev_max_speed": 45.0,
             "cross_traverse_spd": 24.0,
             "turn_speed": 25.0,
             "turn_90_time_ms": 265.0,
+            "min_edge_time_ms": 180.0,  # prevents false gap trigger when entering an edge crooked
             "cmd_pause_ms": 150.0,
             "min_line_threshold": 45.0,
             "gap_debounce_count": 3,
@@ -73,14 +74,12 @@ class PocketBotGridSim:
         main_frame = ttk.Frame(self.root, padding=8)
         main_frame.pack(fill=tk.BOTH, expand=True)
 
-        # Left Simulation Canvas
         self.canvas_size = 660
         self.canvas = tk.Canvas(
             main_frame, width=self.canvas_size, height=self.canvas_size, bg="#f4f4f4"
         )
         self.canvas.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
 
-        # Right Scrollable Panel
         right_outer = ttk.Frame(main_frame, width=395)
         right_outer.pack(side=tk.RIGHT, fill=tk.Y, padx=(8, 0))
 
@@ -103,7 +102,6 @@ class PocketBotGridSim:
             lambda e: ctrl_canvas.yview_scroll(int(-1 * (e.delta / 120)), "units"),
         )
 
-        # Top Control & JSON Buttons
         btn_row1 = ttk.Frame(self.ctrl_frame)
         btn_row1.pack(fill=tk.X, pady=(0, 4))
         ttk.Button(btn_row1, text="Start / Pause", command=self.toggle_run).pack(
@@ -122,7 +120,6 @@ class PocketBotGridSim:
             side=tk.LEFT, expand=True, fill=tk.X, padx=2
         )
 
-        # Status Bar
         self.status_var = tk.StringVar(value="Ready")
         ttk.Label(
             self.ctrl_frame, textvariable=self.status_var, foreground="#0055aa", wraplength=355
@@ -152,7 +149,6 @@ class PocketBotGridSim:
         ttk.Button(pad_frame, text="Y - (Down)", width=9, command=lambda: self.nudge_pose(0, -1, 0)).grid(row=1, column=1, padx=2, pady=2)
         ttk.Button(pad_frame, text="X + (Right)", width=9, command=lambda: self.nudge_pose(1, 0, 0)).grid(row=1, column=2, padx=2, pady=2)
 
-        # Helper to build grouped typebox sections
         def add_group(title, fields):
             box = ttk.LabelFrame(self.ctrl_frame, text=title, padding=6)
             box.pack(fill=tk.X, pady=4)
@@ -182,6 +178,7 @@ class PocketBotGridSim:
             ("cross_traverse_spd", "CROSS_TRAVERSE_SPD"),
             ("turn_speed", "TURN_SPEED (PWM)"),
             ("turn_90_time_ms", "TURN_90_TIME_MS (ms)"),
+            ("min_edge_time_ms", "MIN_EDGE_TIME_MS (ms)"),
             ("cmd_pause_ms", "CMD_PAUSE_MS (ms)"),
             ("min_line_threshold", "MIN_LINE_THRESHOLD"),
             ("gap_debounce_count", "GAP_DEBOUNCE_COUNT"),
@@ -232,7 +229,6 @@ class PocketBotGridSim:
         deg = math.degrees(self.theta) % 360.0
         s_str = "".join("o" if v >= self.params["min_line_threshold"] else "." for v in self.sensors)
         self.pose_var.set(f"X={self.x:.1f}, Y={self.y:.1f} mm | {deg:.1f}° | Sensors: {s_str}")
-
     def _read_entries(self):
         int_keys = {"max_col", "max_row", "init_x", "init_y", "init_dir", "gap_debounce_count"}
         str_keys = {"sequence", "driven_config"}
@@ -324,7 +320,7 @@ class PocketBotGridSim:
         gy = max(0, min(self.params["max_row"], self.params["init_y"]))
         gdir = self.params["init_dir"] % 4
 
-        # Place effective kinematic center on node (gx, gy) so front sensors land in upper (...)
+        # Place effective kinematic center on node (gx, gy)
         self.x = gx * self.params["edge_len"]
         self.y = gy * self.params["edge_len"]
         self.theta = gdir * (math.pi / 2.0)
@@ -403,7 +399,7 @@ class PocketBotGridSim:
         return vals
 
     # ------------------------------------------------------------------
-    # Grid-Agnostic State Machine (Matches runLNFW2)
+    # Grid-Agnostic State Machine (Matches runLNFW2 Fixed)
     # ------------------------------------------------------------------
     def is_white_gap(self):
         thresh = self.params["min_line_threshold"]
@@ -420,6 +416,9 @@ class PocketBotGridSim:
         thresh = self.params["min_line_threshold"]
         return any(s >= thresh for s in self.sensors)
 
+    def is_center_line(self):
+        return self.sensors[1] >= self.params["min_line_threshold"]
+
     def follow_pd(self, dir_sign, speed_limit):
         s = self.sensors
         thresh = self.params["min_line_threshold"]
@@ -430,9 +429,8 @@ class PocketBotGridSim:
             line_pos = (s[0] * 0.0 + s[1] * 100.0 + s[2] * 200.0) / line_sum
             self.last_line_pos = line_pos
         else:
-            self.pwm_left = dir_sign * speed_limit
-            self.pwm_right = dir_sign * speed_limit
-            return
+            # Hold last steering direction gently across brief edge grazes
+            line_pos = self.last_line_pos
 
         error = line_pos - 100.0
         deriv = error - self.last_error
@@ -446,7 +444,6 @@ class PocketBotGridSim:
         base = speed_limit - abs(diff)
         self.pwm_left = float(np.clip(dir_sign * base + diff, -speed_limit, speed_limit))
         self.pwm_right = float(np.clip(dir_sign * base - diff, -speed_limit, speed_limit))
-
     def step_controller(self):
         self.read_sensors(add_noise=True)
 
@@ -462,23 +459,21 @@ class PocketBotGridSim:
         rev_spd = self.params["rev_max_speed"]
         cross_spd = self.params["cross_traverse_spd"]
         turn_spd = self.params["turn_speed"]
+        min_edge_s = self.params["min_edge_time_ms"] / 1000.0
 
         if self.substate == "INIT_CMD":
             self.last_error = 0.0
+            self.last_line_pos = 100.0
             self.gap_counter = 0
             self.state_timer = 0.0
             if cmd == 0:
                 self.substate = "STAY"
-            elif cmd in (1, 5):
+            elif cmd in (1, 5, 7):
                 self.substate = "EDGE_ENTER_LINE"
             elif cmd in (2, 3):
-                self.substate = "TURN_OPEN_LOOP"
-            elif cmd == 4:
+                self.substate = "TURN_BLIND"
+            elif cmd in (4, 6):
                 self.substate = "CROSS_ENTER_LINE"
-            elif cmd == 6:
-                self.substate = "CROSS_ENTER_LINE"
-            elif cmd == 7:
-                self.substate = "EDGE_ENTER_LINE"
             else:
                 self._finish_cmd()
 
@@ -490,22 +485,24 @@ class PocketBotGridSim:
 
         # --- EDGE FOLLOWING PHASE: (...) -> (.o.) -> (...) ---
         elif self.substate == "EDGE_ENTER_LINE":
-            dir_sign = -1 if cmd == 7 else 1
-            spd = rev_spd if cmd == 7 else fwd_spd
+            dir_sign = -1 if cmd in (4, 7) else 1
+            spd = rev_spd if cmd in (4, 7) else fwd_spd
             self.pwm_left = self.pwm_right = dir_sign * spd
             if self.has_line_detected():
                 self.gap_counter = 0
+                self.state_timer = 0.0
                 self.substate = "EDGE_FOLLOW_TO_GAP"
 
         elif self.substate == "EDGE_FOLLOW_TO_GAP":
             dir_sign = -1 if cmd in (4, 7) else 1
             spd = rev_spd if cmd in (4, 7) else fwd_spd
             self.follow_pd(dir_sign, spd)
-            if self.is_white_debounced():
+            self.state_timer += self.dt
+            # Guard: ignore false white gaps during initial edge entry alignment
+            if self.state_timer >= min_edge_s and self.is_white_debounced():
                 if cmd in (1, 6):
                     self.substate = "CROSS_ENTER_LINE"
                 else:
-                    # cmd 4, 5, 7 finish right at this (...) gap
                     self._finish_cmd()
 
         # --- CROSS TRAVERSAL PHASE: (...) -> cross -> (...) ---
@@ -514,25 +511,35 @@ class PocketBotGridSim:
             self.pwm_left = self.pwm_right = dir_sign * cross_spd
             if self.has_line_detected():
                 self.gap_counter = 0
+                self.state_timer = 0.0
                 self.substate = "CROSS_EXIT_TO_GAP"
 
         elif self.substate == "CROSS_EXIT_TO_GAP":
             dir_sign = -1 if cmd == 4 else 1
             self.pwm_left = self.pwm_right = dir_sign * cross_spd
-            if self.is_white_debounced():
+            self.state_timer += self.dt
+            if self.state_timer >= 0.06 and self.is_white_debounced():
                 if cmd in (4, 6):
                     self.substate = "EDGE_ENTER_LINE"
                 else:
-                    # cmd 1 finishes at upper (...) past the cross
                     self._finish_cmd()
 
-        # --- OPEN-LOOP 90-DEG TURN (cmd 2 = CCW, cmd 3 = CW) ---
-        elif self.substate == "TURN_OPEN_LOOP":
+        # --- TURN PHASE: 75% Open-Loop + Sensor Catch (with 115% Timeout Fallback) ---
+        elif self.substate == "TURN_BLIND":
             t_dir = 1.0 if cmd == 2 else -1.0
             self.pwm_left = -t_dir * turn_spd
             self.pwm_right = t_dir * turn_spd
             self.state_timer += self.dt
-            if self.state_timer >= (self.params["turn_90_time_ms"] / 1000.0):
+            if self.state_timer >= (self.params["turn_90_time_ms"] * 0.75 / 1000.0):
+                self.substate = "TURN_CATCH"
+
+        elif self.substate == "TURN_CATCH":
+            t_dir = 1.0 if cmd == 2 else -1.0
+            self.pwm_left = -t_dir * turn_spd
+            self.pwm_right = t_dir * turn_spd
+            self.state_timer += self.dt
+            # Stop as soon as center sensor locks onto new branch, or at max 115% turn time
+            if self.is_center_line() or self.state_timer >= (self.params["turn_90_time_ms"] * 1.15 / 1000.0):
                 self._finish_cmd()
 
         # --- COMMAND PAUSE ---
@@ -596,7 +603,6 @@ class PocketBotGridSim:
         lw_px = max(2, lw * scale)
         half_lw = lw / 2.0
 
-        # 1. Grid lines
         for c in range(self.params["max_col"] + 1):
             x0, y0 = to_px(c * L, 0)
             x1, y1 = to_px(c * L, self.params["max_row"] * L)
@@ -607,7 +613,6 @@ class PocketBotGridSim:
             x1, y1 = to_px(self.params["max_col"] * L, r * L)
             self.canvas.create_line(x0, y0, x1, y1, fill="#222222", width=lw_px)
 
-        # 2. Complete corner squares
         for c in range(self.params["max_col"] + 1):
             for r in range(self.params["max_row"] + 1):
                 nx, ny = c * L, r * L
@@ -615,7 +620,6 @@ class PocketBotGridSim:
                 sx1, sy1 = to_px(nx + half_lw, ny - half_lw)
                 self.canvas.create_rectangle(sx0, sy0, sx1, sy1, fill="#222222", outline="")
 
-        # 3. White gaps around every node
         g_start = self.params["gap_dist"]
         g_end = g_start + self.params["gap_width"]
         for c in range(self.params["max_col"] + 1):
@@ -626,12 +630,10 @@ class PocketBotGridSim:
                     gx1, gy1 = to_px(nx + dx * g_end, ny + dy * g_end)
                     self.canvas.create_line(gx0, gy0, gx1, gy1, fill="#f4f4f4", width=lw_px + 2)
 
-        # 4. Path trail
         if len(self.trail) > 1:
             pts = [coord for p in self.trail for coord in to_px(p[0], p[1])]
             self.canvas.create_line(*pts, fill="#3b82f6", width=2)
 
-        # 5. Rectangular chassis (46 x 39 mm)
         center_from_back, sensor_ahead, _ = self._kinematic_offsets()
         front_dist = self.params["body_len"] - center_from_back
         back_dist = -center_from_back
@@ -659,7 +661,6 @@ class PocketBotGridSim:
         f1 = to_px(*local_to_world(front_dist, -half_w))
         self.canvas.create_line(*f0, *f1, fill="#ef4444", width=3)
 
-        # 6. Wheels
         ax1_x = self.params["axle1_from_back"] - center_from_back
         ax2_x = self.params["axle2_from_back"] - center_from_back
         w_half_len = self.params["wheel_diam"] / 2.0
@@ -681,9 +682,9 @@ class PocketBotGridSim:
                 width=max(3, int(3.5 * scale)),
             )
 
-        # 7. Front sensors
         lat_off = self.params["sensor_side_offset"]
         thresh = self.params["min_line_threshold"]
+                
         for idx, lat in enumerate([lat_off, 0.0, -lat_off]):
             sx, sy = to_px(*local_to_world(sensor_ahead, lat))
             color = "#22c55e" if self.sensors[idx] >= thresh else "#9ca3af"
@@ -699,7 +700,6 @@ class PocketBotGridSim:
         self._update_pose_label()
         self.draw()
         self.root.after(20, self._loop)
-
 
 if __name__ == "__main__":
     root = tk.Tk()
