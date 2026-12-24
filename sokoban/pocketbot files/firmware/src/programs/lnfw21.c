@@ -3,6 +3,7 @@
  *
  * Created: 2026-12-23 16:37:12
  *  Author: Hendry
+ * with google gemini
  */ 
 
 #include "programs/linefollowing.h"
@@ -35,7 +36,8 @@
 #define RVS_BIAS_V			 -10	// reverse bias for reversing
 
 // Store TuneParams safely after line sensor min/max EEPROM blocks
-#define TUNE_EEPROM_MAGIC    0xA5
+//(Tip: Any time you add, remove, or reorder a field inside TuneParams, bump TUNE_EEPROM_MAGIC by 1 so old EEPROM layouts never corrupt the new struct.)
+#define TUNE_EEPROM_MAGIC    0xA6
 #define STORE_TUNE_ADDR      (STORE_MAX_READING_SENSOR_1_ADDR + (sizeof(uint16_t) * NUM_LINE_SENSORS) + 8)
 
 // - - - MOVESET SEQUENCE IDs - - - //
@@ -50,6 +52,9 @@
 
 // - - - RUNTIME TUNABLE PARAMETERS STRUCT - - - //
 
+//#define MIN_REV_WHEEL_PWM 22   // keeps inner wheel above motor stall deadband during reverse turns
+
+
 typedef struct {
 	uint8_t  magic;
 	float    pFwd;           // forward proportional gain
@@ -58,6 +63,7 @@ typedef struct {
 	float    dRev;           // reverse derivative gain
 	uint8_t  fwdSpeed;       // forward max PWM (0-100)
 	uint8_t  revSpeed;       // reverse max PWM (0-100)
+	uint8_t  minrev_wh_pwm;	 // keeps inner wheel above motor stall deadband during reverse turns
 	uint8_t  crossSpeed;     // open-loop cross traverse PWM
 	uint8_t  turnSpeed;      // 90-deg rotation PWM
 	uint16_t turn90Ms;       // full 90-deg rotation time (ms)
@@ -98,14 +104,14 @@ static void printParamsOverSerial();
 static uint8_t isWhiteGap();
 static uint8_t isWhiteGapDebounced();
 static uint8_t hasLineDetected();
-static uint8_t isCenterLine();
+//static uint8_t isCenterLine();
 
 static void driveStraight(int8_t dirSign, uint8_t speedLimit);
 static void followPD(int8_t dirSign, uint8_t speedLimit, int32_t *lastError, uint32_t *lastLinePos);
 
 static uint8_t followEdgeToGap(int8_t dirSign, uint8_t speedLimit);
 static uint8_t traverseCross(int8_t dirSign);
-static uint8_t turn90Assisted(int8_t turnDir);
+static uint8_t turn90OpenLoop(int8_t turnDir);
 
 // - - - PARAMETER STORAGE HELPERS - - - //
 
@@ -115,16 +121,17 @@ static void loadDefaultParams(TuneParams *p)
 	uint8_t i;
 
 	p->magic          = TUNE_EEPROM_MAGIC;
-	p->pFwd           = 0.50f;
+	p->pFwd           = 0.40f;
 	p->dFwd           = 0.80f;
-	p->pRev           = 0.1f;
-	p->dRev           = 0.15f;
+	p->pRev           = 0.06f;
+	p->dRev           = 0.08f;
 	p->fwdSpeed       = 20;
-	p->revSpeed       = 15;
-	p->crossSpeed     = 15;
+	p->revSpeed       = 20;
+	p->minrev_wh_pwm  = 12;
+	p->crossSpeed     = 10;
 	p->turnSpeed      = 25;
-	p->turn90Ms       = 800;
-	p->minEdgeMs      = 100;
+	p->turn90Ms       = 600;
+	p->minEdgeMs      = 10;
 	p->calSpeed       = 18;
 	p->calStepDelayMs = 7;
 	p->placeDebugMs   = 2000;
@@ -239,11 +246,11 @@ void runLNFW21()
 				break;
 
 				case CMD_CCW:
-				evt = turn90Assisted(1);
+				evt = turn90OpenLoop(1);
 				break;
 
 				case CMD_CW:
-				evt = turn90Assisted(-1);
+				evt = turn90OpenLoop(-1);
 				break;
 
 				case CMD_RVS:
@@ -376,8 +383,8 @@ static void printParamsOverSerial()
 	serialTX("\r\n=== SERIAL TUNE (Type KEY=VAL + Enter | G=Go, S=Save, P=Print) ===\r\n");
 	serialTX("PF=%u.%02u  DF=%u.%02u  PR=%u.%02u  DR=%u.%02u\r\n",
 	pf / 100, pf % 100, df / 100, df % 100, pr / 100, pr % 100, dr / 100, dr % 100);
-	serialTX("FWD=%u  REV=%u  CRS=%u  TRN=%u\r\n",
-	cfg.fwdSpeed, cfg.revSpeed, cfg.crossSpeed, cfg.turnSpeed);
+	serialTX("FWD=%u  REV=%u  RVSPWM=%u CRS=%u  TRN=%u\r\n",
+	cfg.fwdSpeed, cfg.revSpeed, cfg.minrev_wh_pwm, cfg.crossSpeed, cfg.turnSpeed);
 	serialTX("T90=%u  EDG=%u  DBG=%u  CAL=%u  CDL=%u\r\n",
 	cfg.turn90Ms, cfg.minEdgeMs, cfg.placeDebugMs, cfg.calSpeed, cfg.calStepDelayMs);
 	serialTX("Q=");
@@ -434,6 +441,7 @@ static uint8_t parseSerialLine(char *line)
 	else if(strcmp(line, "DR") == 0)  cfg.dRev = (float)atof(valStr);
 	else if(strcmp(line, "FWD") == 0) cfg.fwdSpeed = (uint8_t)clamp(atoi(valStr), 10, 100);
 	else if(strcmp(line, "REV") == 0) cfg.revSpeed = (uint8_t)clamp(atoi(valStr), 10, 100);
+	else if(strcmp(line, "RVSPWM") == 0) cfg.minrev_wh_pwm = (uint8_t)clamp(atoi(valStr), 0, 100);
 	else if(strcmp(line, "CRS") == 0) cfg.crossSpeed = (uint8_t)clamp(atoi(valStr), 10, 100);
 	else if(strcmp(line, "TRN") == 0) cfg.turnSpeed = (uint8_t)clamp(atoi(valStr), 10, 100);
 	else if(strcmp(line, "T90") == 0) cfg.turn90Ms = (uint16_t)max(10, atoi(valStr));
@@ -583,12 +591,12 @@ static uint8_t hasLineDetected()
 	sensors[2] >= MIN_LINE_THRESHOLD);
 }
 
-static uint8_t isCenterLine()
-{
-	readCalibratedSensors(sensors);
-	showSensorLEDs(LED_RUN_BRIGHTNESS);
-	return (sensors[1] >= MIN_LINE_THRESHOLD);
-}
+//static uint8_t isCenterLine()
+//{
+	//readCalibratedSensors(sensors);
+	//showSensorLEDs(LED_RUN_BRIGHTNESS);
+	//return (sensors[1] >= MIN_LINE_THRESHOLD);
+//}
 
 // - - - SHAPE-AGNOSTIC MOVEMENT PRIMITIVES - - - //
 
@@ -663,33 +671,19 @@ static uint8_t traverseCross(int8_t dirSign)
 }
 
 // 75% blind spin + center sensor catch (with 115% timeout fallback for outer boundaries)
-static uint8_t turn90Assisted(int8_t turnDir)
+// Pure timed 90-degree in-place turn: turnDir = +1 (CCW), turnDir = -1 (CW)
+static uint8_t turn90OpenLoop(int8_t turnDir)
 {
-	uint16_t blindMs = (uint16_t)((cfg.turn90Ms * 3UL) / 4UL);
-	uint16_t maxCatchMs = (uint16_t)((cfg.turn90Ms * 2UL) / 5UL);
 	uint16_t elapsed = 0;
 	uint8_t evt = 0;
 
 	motorLeft(-turnDir * cfg.turnSpeed);
 	motorRight(turnDir * cfg.turnSpeed);
 
-	while(elapsed < blindMs)
+	while(elapsed < cfg.turn90Ms)
 	{
 		evt = checkButtonEvent();
 		if(evt != 0) return evt;
-		_delay_ms(5);
-		elapsed += 5;
-	}
-
-	elapsed = 0;
-	while(elapsed < maxCatchMs)
-	{
-		evt = checkButtonEvent();
-		if(evt != 0) return evt;
-		if(isCenterLine()) break;
-
-		motorLeft(-turnDir * cfg.turnSpeed);
-		motorRight(turnDir * cfg.turnSpeed);
 		_delay_ms(5);
 		elapsed += 5;
 	}
@@ -697,6 +691,7 @@ static uint8_t turn90Assisted(int8_t turnDir)
 	stopMotors();
 	return 0;
 }
+
 
 // - - - PD CONTROLLER, MOTORS & CALIBRATION - - - //
 
@@ -713,8 +708,6 @@ static void followPD(int8_t dirSign, uint8_t speedLimit, int32_t *lastError, uin
 	uint32_t linePos = 0;
 	uint8_t lineOn = 0;
 	uint8_t i;
-	float rvs_bias_r = 0;
-	float rvs_bias_l = 0;
 
 	int32_t error, derivative, motorPowerDiff, left, right, baseSpeed;
 	float pGain = (dirSign >= 0) ? cfg.pFwd : cfg.pRev;
@@ -744,22 +737,31 @@ static void followPD(int8_t dirSign, uint8_t speedLimit, int32_t *lastError, uin
 	derivative = error - *lastError;
 	*lastError = error;
 
-	//if (linePos < 100 && dirSign < 0) {
-		//rvs_bias_l = RVS_BIAS_V;
-	//}else if (linePos > 100 && dirSign < 0){
-		//rvs_bias_r = RVS_BIAS_V;
-	//}
+	motorPowerDiff = (int)(((float)error * pGain) + ((float)derivative * dGain));
 
-	int8_t steerSign = (dirSign < 0) ? -1 : 1;
-	motorPowerDiff = steerSign * (int)(((float)error * pGain) + ((float)derivative * dGain));
+	if(dirSign >= 0)
+	{
+		baseSpeed = speedLimit - abs(motorPowerDiff);
+		left = clamp(baseSpeed + motorPowerDiff, 0, speedLimit);
+		right = clamp(baseSpeed - motorPowerDiff, 0, speedLimit);
+	}
+	else
+	{
+		// In reverse: line on right (error > 0) -> left wheel reverses faster to swing nose right
+		// Limit diff so inner wheel stays >= cfg.minrev_wh_pwm (never stalls into a pivot)
+		int32_t maxDiff = (int32_t)speedLimit - cfg.minrev_wh_pwm;
+		if(maxDiff < 0) maxDiff = 0;
+		motorPowerDiff = clamp(motorPowerDiff, -maxDiff, maxDiff);
 
-	baseSpeed = speedLimit - abs(motorPowerDiff);
-	left = clamp((dirSign * baseSpeed) + motorPowerDiff + rvs_bias_l, -speedLimit, speedLimit);
-	right = clamp((dirSign * baseSpeed) - motorPowerDiff + rvs_bias_r, -speedLimit, speedLimit);
+		left  = clamp(-(int32_t)speedLimit - motorPowerDiff, -(int32_t)speedLimit, -cfg.minrev_wh_pwm);
+		right = clamp(-(int32_t)speedLimit + motorPowerDiff, -(int32_t)speedLimit, -cfg.minrev_wh_pwm);
+	}
 
 	motorLeft(left);
 	motorRight(right);
 }
+
+
 
 static void stopMotors()
 {
