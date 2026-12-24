@@ -753,8 +753,8 @@ static void followPD(int8_t dirSign, uint8_t speedLimit, int32_t *lastError, uin
 		if(maxDiff < 0) maxDiff = 0;
 		motorPowerDiff = clamp(motorPowerDiff, -maxDiff, maxDiff);
 
-		left  = clamp(-(int32_t)speedLimit - motorPowerDiff, -(int32_t)speedLimit, -cfg.minrev_wh_pwm);
-		right = clamp(-(int32_t)speedLimit + motorPowerDiff, -(int32_t)speedLimit, -cfg.minrev_wh_pwm);
+		left  = clamp(-(int32_t)speedLimit + motorPowerDiff, -(int32_t)speedLimit, -cfg.minrev_wh_pwm);
+		right = clamp(-(int32_t)speedLimit - motorPowerDiff, -(int32_t)speedLimit, -cfg.minrev_wh_pwm);
 	}
 
 	motorLeft(left);
