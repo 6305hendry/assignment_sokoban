@@ -42,7 +42,7 @@
 static void calibrate();
 static void readCalibratedSensors(uint16_t *sensors);
 static void runCalibrationCycle(uint8_t steps, uint16_t *minReadings, uint16_t *maxReadings);
-
+static uint8_t detectWhite();
 
 // - - - globals - - - //
 
@@ -107,6 +107,16 @@ void runLNFW3()
 		// take a reading from the line following sensors
 		readCalibratedSensors(sensors);
 		
+		if (detectWhite()) {
+			motorLeft(0);
+			motorRight(0);
+			ledClear();
+			ledSet(1,100,0,0);
+			ledSet(3,0,0,100);
+			ledRefresh();
+			_delay_ms(200);
+			ledClear();
+		}
 
 		// reset line-tracking values
 		lineAvg = 0;
@@ -268,4 +278,9 @@ static void readCalibratedSensors(uint16_t *sensors)
 
 }
 
-
+static uint8_t detectWhite(){
+	readCalibratedSensors(sensors);
+	return (sensors[0] < MIN_LINE_THRESHOLD &&
+	sensors[1] < MIN_LINE_THRESHOLD &&
+	sensors[2] < MIN_LINE_THRESHOLD);
+}
