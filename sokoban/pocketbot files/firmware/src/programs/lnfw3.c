@@ -175,8 +175,8 @@ void runLNFW3()
 		utilHandleLowPower();
 
 		// debugging output useful for testing
-		//serialTX("%4d  %4d  %4d\r\n", (int)sensors[0], (int)sensors[1], (int)sensors[2]);
-		//serialTX("on: %1d  |  pos: %4d\r\n", (int)lineOn, (int)linePos);
+		serialTX("%4d  %4d  %4d\r\n", (int)sensors[0], (int)sensors[1], (int)sensors[2]);
+		serialTX("on: %1d  |  pos: %4d\r\n", (int)lineOn, (int)linePos);
 	}
 }
 

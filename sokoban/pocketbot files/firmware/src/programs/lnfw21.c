@@ -91,7 +91,7 @@ static void turn90OpenLoop(int8_t turnDir); // +1 = CCW, -1 = CW
 
 // - - - main entry point - - - //
 
-void runLNFW2()
+void runLNFW21()
 {
 	uint8_t step = 0;
 

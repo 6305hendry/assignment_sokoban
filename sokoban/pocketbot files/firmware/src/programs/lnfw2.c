@@ -102,7 +102,7 @@ static void turn90(int8_t turnDir); // +1 = CCW (+90 deg Cartesian), -1 = CW (-9
 
 // - - - main entry point - - - //
 
-void runLNFW()
+void runLNFW2()
 {
 	uint8_t step = 0;
 

@@ -163,8 +163,8 @@ int main(void)
 
 				// start the program; we block here until the program is complete
 				if     (program == 0) runLndbg2();
-				else if(program == 1) runLNFW();
-				else if(program == 2) runLNFW2();
+				else if(program == 1) runLNFW2();
+				else if(program == 2) runLNFW21();
 				else if(program == 3) runLineFollowingProgram();
 				else if(program == 4) runLNFW3();
 

@@ -6,4 +6,4 @@
  */ 
 #pragma once
 
-void runLNFW();
+void runLNFW2();

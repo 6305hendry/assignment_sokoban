@@ -44,6 +44,9 @@ void runLndbg2()
 	ledClear();
 	ledRefresh();
 
+	serialInit();
+	serialSetBaudRate(9600);
+	
 	motorLeft(0);
 	motorRight(0);
 	motorUseHardBrake(1);
