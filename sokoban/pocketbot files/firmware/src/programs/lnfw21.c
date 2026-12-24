@@ -24,7 +24,7 @@
 // - - - FIXED CONSTANTS & EEPROM LAYOUT - - - //
 
 #define MIN_LINE_THRESHOLD   45    // calibrated sensor cutoff (0-100): >= 45 black (o), < 45 white (.)
-#define GAP_DEBOUNCE_COUNT   3     // consecutive (...) reads to confirm whitespace gap
+#define GAP_DEBOUNCE_COUNT   1     // consecutive (...) reads to confirm whitespace gap
 #define CMD_PAUSE_MS         150   // settle pause (ms) between sequence commands
 #define PLACE_DEBUG_STEP_MS  20    // polling interval (ms) during placement debug
 #define NUM_CALIBRATION_STEPS 5    // sensor samples per LED step during calibration
@@ -32,6 +32,7 @@
 #define LED_DEBUG_BRIGHTNESS 100   // LED brightness (0-255) during placement debug
 #define LONG_PRESS_MS        5000  // 5-second hold to revert EEPROM & exit to menu
 #define MAX_SEQ_LEN          32    // max moveset commands in sequence
+#define RVS_BIAS_V			 -10	// reverse bias for reversing
 
 // Store TuneParams safely after line sensor min/max EEPROM blocks
 #define TUNE_EEPROM_MAGIC    0xA5
@@ -545,6 +546,13 @@ static uint8_t isWhiteGap()
 {
 	readCalibratedSensors(sensors);
 	showSensorLEDs(LED_RUN_BRIGHTNESS);
+	if (sensors[0] < MIN_LINE_THRESHOLD &&
+	sensors[1] < MIN_LINE_THRESHOLD &&
+	sensors[2] < MIN_LINE_THRESHOLD){
+		ledSet(1,100,0,0);
+		ledRefresh();
+	}
+
 	return (sensors[0] < MIN_LINE_THRESHOLD &&
 	sensors[1] < MIN_LINE_THRESHOLD &&
 	sensors[2] < MIN_LINE_THRESHOLD);
@@ -558,6 +566,11 @@ static uint8_t isWhiteGapDebounced()
 	{
 		if(isWhiteGap()) count++;
 	}
+	if (count == GAP_DEBOUNCE_COUNT){
+		ledSet(1,0,0,100);
+		ledRefresh();
+	}
+	
 	return (count == GAP_DEBOUNCE_COUNT);
 }
 
@@ -700,6 +713,8 @@ static void followPD(int8_t dirSign, uint8_t speedLimit, int32_t *lastError, uin
 	uint32_t linePos = 0;
 	uint8_t lineOn = 0;
 	uint8_t i;
+	float rvs_bias_r = 0;
+	float rvs_bias_l = 0;
 
 	int32_t error, derivative, motorPowerDiff, left, right, baseSpeed;
 	float pGain = (dirSign >= 0) ? cfg.pFwd : cfg.pRev;
@@ -729,12 +744,18 @@ static void followPD(int8_t dirSign, uint8_t speedLimit, int32_t *lastError, uin
 	derivative = error - *lastError;
 	*lastError = error;
 
+	//if (linePos < 100 && dirSign < 0) {
+		//rvs_bias_l = RVS_BIAS_V;
+	//}else if (linePos > 100 && dirSign < 0){
+		//rvs_bias_r = RVS_BIAS_V;
+	//}
+
 	int8_t steerSign = (dirSign < 0) ? -1 : 1;
 	motorPowerDiff = steerSign * (int)(((float)error * pGain) + ((float)derivative * dGain));
 
 	baseSpeed = speedLimit - abs(motorPowerDiff);
-	left = clamp((dirSign * baseSpeed) + motorPowerDiff, -speedLimit, speedLimit);
-	right = clamp((dirSign * baseSpeed) - motorPowerDiff, -speedLimit, speedLimit);
+	left = clamp((dirSign * baseSpeed) + motorPowerDiff + rvs_bias_l, -speedLimit, speedLimit);
+	right = clamp((dirSign * baseSpeed) - motorPowerDiff + rvs_bias_r, -speedLimit, speedLimit);
 
 	motorLeft(left);
 	motorRight(right);

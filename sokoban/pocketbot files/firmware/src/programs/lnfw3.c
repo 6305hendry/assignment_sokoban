@@ -25,17 +25,17 @@
 // - - - defines - - - //
 
 // max motor speed
-#define MAX_SPEED 50
+#define MAX_SPEED 40
 
 // calibrated sensor value used to determine if we think we've detected a line
-#define MIN_LINE_THRESHOLD 45
+#define MIN_LINE_THRESHOLD 50
 
 // calibration timing values
 #define NUM_CALIBRATION_STEPS 5
 
 // PID controller gains
-#define P_GAIN 0.8f
-#define D_GAIN 1.1f
+#define P_GAIN 0.3f
+#define D_GAIN 0.6f
 
 // - - - prototypes - - - //
 
@@ -114,8 +114,13 @@ void runLNFW3()
 			ledSet(1,100,0,0);
 			ledSet(3,0,0,100);
 			ledRefresh();
-			_delay_ms(200);
 			ledClear();
+			motorLeft(10);
+			motorRight(10);
+			_delay_ms(500);
+			motorLeft(0);
+			motorRight(0);
+			continue;
 		}
 
 		// reset line-tracking values
